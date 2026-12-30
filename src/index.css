@@ -1,0 +1,164 @@
+@import "tailwindcss";
+
+/* Apple HIG-Inspired Semantic Design Tokens (Light + Dark) */
+:root {
+  --ios-bg: #f2f2f7;
+  --ios-surface: #ffffff;
+  --ios-surface-2: #f9f9fb;
+  --ios-separator: rgba(60, 60, 67, 0.14);
+  --ios-label: #1c1c1e;
+  --ios-label-2: rgba(60, 60, 67, 0.72);
+  --ios-label-3: rgba(60, 60, 67, 0.48);
+  --ios-blue: #007aff;
+  --ios-green: #1e8e3e;
+  --ios-green-bg: rgba(52, 199, 89, 0.15);
+  --ios-amber: #b25000;
+  --ios-amber-bg: rgba(255, 149, 0, 0.14);
+  --ios-red: #d70015;
+  --ios-red-bg: rgba(255, 59, 48, 0.13);
+  --ios-blue-bg: rgba(0, 122, 255, 0.11);
+  --ios-fill: rgba(120, 120, 128, 0.12);
+}
+
+.dark {
+  --ios-bg: #000000;
+  --ios-surface: #1c1c1e;
+  --ios-surface-2: #2c2c2e;
+  --ios-separator: rgba(235, 235, 245, 0.16);
+  --ios-label: #f5f5f7;
+  --ios-label-2: rgba(235, 235, 245, 0.72);
+  --ios-label-3: rgba(235, 235, 245, 0.46);
+  --ios-blue: #0a84ff;
+  --ios-green: #30d158;
+  --ios-green-bg: rgba(48, 209, 88, 0.18);
+  --ios-amber: #ff9f0a;
+  --ios-amber-bg: rgba(255, 159, 10, 0.18);
+  --ios-red: #ff453a;
+  --ios-red-bg: rgba(255, 69, 58, 0.18);
+  --ios-blue-bg: rgba(10, 132, 255, 0.2);
+  --ios-fill: rgba(120, 120, 128, 0.28);
+}
+
+@layer base {
+  html {
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI",
+      "Noto Sans Gujarati", "Hind Vadodara", Shruti, system-ui, sans-serif;
+    -webkit-tap-highlight-color: rgba(0, 122, 255, 0.16);
+    scroll-behavior: smooth;
+  }
+
+  button,
+  a,
+  label,
+  input,
+  select {
+    touch-action: manipulation;
+  }
+
+  /* Tactile color + scale feedback on mobile press */
+  button {
+    transition: transform 0.08s ease, background-color 0.12s ease, box-shadow 0.12s ease, filter 0.12s ease;
+  }
+
+  button:active {
+    transform: scale(0.95);
+    filter: brightness(0.9);
+    box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.22);
+  }
+
+  input:focus,
+  select:focus,
+  textarea:focus {
+    transition: background-color 0.12s ease, box-shadow 0.12s ease, border-color 0.12s ease;
+  }
+
+  body {
+    background-color: var(--ios-bg);
+    background-image:
+      radial-gradient(at 15% 10%, rgba(0, 122, 255, 0.14) 0px, transparent 50%),
+      radial-gradient(at 85% 20%, rgba(52, 199, 89, 0.10) 0px, transparent 50%),
+      radial-gradient(at 50% 90%, rgba(255, 149, 0, 0.08) 0px, transparent 55%);
+    background-attachment: fixed;
+    color: var(--ios-label);
+    overscroll-behavior-y: none;
+  }
+
+  .dark body {
+    background-image:
+      radial-gradient(at 15% 10%, rgba(10, 132, 255, 0.18) 0px, transparent 50%),
+      radial-gradient(at 85% 25%, rgba(48, 209, 88, 0.11) 0px, transparent 50%),
+      radial-gradient(at 50% 90%, rgba(255, 159, 10, 0.09) 0px, transparent 55%);
+  }
+
+  input,
+  select,
+  textarea {
+    font-size: 16px; /* Prevents iOS auto-zoom */
+  }
+
+  select {
+    color-scheme: light;
+    color: var(--ios-label);
+    background-color: var(--ios-fill);
+  }
+
+  select option {
+    background-color: #ffffff;
+    color: #1c1c1e;
+  }
+
+  .dark select {
+    color-scheme: dark;
+    color: #f5f5f7;
+    background-color: #2c2c2e;
+  }
+
+  .dark select option {
+    background-color: #1c1c1e;
+    color: #f5f5f7;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.ios-glass {
+  background: color-mix(in srgb, var(--ios-surface) 72%, transparent);
+  backdrop-filter: saturate(200%) blur(24px);
+  -webkit-backdrop-filter: saturate(200%) blur(24px);
+}
+
+.ios-card {
+  background: color-mix(in srgb, var(--ios-surface) 84%, transparent);
+  backdrop-filter: saturate(180%) blur(18px);
+  -webkit-backdrop-filter: saturate(180%) blur(18px);
+  border: 1px solid color-mix(in srgb, var(--ios-separator) 90%, rgba(255, 255, 255, 0.2));
+  border-radius: 16px;
+}
+
+.ios-shadow {
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.06), 0 0 0 0.5px var(--ios-separator);
+}
+
+@keyframes iosSheetSlideUp {
+  from {
+    opacity: 0.6;
+    transform: translateY(28px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.ios-sheet-anim {
+  animation: iosSheetSlideUp 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Tactile press highlight for touch key buttons */
+.key-press-fx:active {
+  background-color: var(--ios-blue-bg) !important;
+  color: var(--ios-blue) !important;
+  transform: scale(0.94);
+}
