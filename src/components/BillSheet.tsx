@@ -28,12 +28,14 @@ import {
   sanitizeDecimal,
   sanitizeInt,
   smartMatchMasterItems,
+  transliterateWord,
 } from '../utils/gujarati';
 import { startGujaratiVoice } from '../utils/voice';
 import { compressImageFileToDataUrl, triggerErrorHaptic, triggerHaptic } from '../utils/photo';
 
 interface Props {
   open: boolean;
+  cv2Mode?: boolean;
   editingBill: Bill | null;
   initialDraft: DraftBill | null;
   masterItems: MasterItem[];
@@ -85,6 +87,7 @@ function itemToRaw(it: BillItem): RowRawInputs {
 
 export const BillSheet: React.FC<Props> = ({
   open,
+  cv2Mode = false,
   editingBill,
   initialDraft,
   masterItems,
@@ -108,9 +111,16 @@ export const BillSheet: React.FC<Props> = ({
     editingBill ? formatInputNum(editingBill.paidAmount) : (initialDraft?.paidNow ?? '0')
   );
   const [remarks, setRemarks] = useState(editingBill?.remarks ?? initialDraft?.remarks ?? '');
-  const [photoDataUrl, setPhotoDataUrl] = useState<string | undefined>(
-    editingBill?.photoDataUrl ?? initialDraft?.photoDataUrl
-  );
+  const [photoDataUrls, setPhotoDataUrls] = useState<string[]>(() => {
+    if (editingBill?.photoDataUrls?.length) return editingBill.photoDataUrls;
+    if (editingBill?.photoDataUrl) return [editingBill.photoDataUrl];
+    if (initialDraft?.photoDataUrls?.length) return initialDraft.photoDataUrls;
+    if (initialDraft?.photoDataUrl) return [initialDraft.photoDataUrl];
+    return [];
+  });
+  const [photosOpen, setPhotosOpen] = useState(false);
+  const [voiceListening, setVoiceListening] = useState(false);
+  const [collapsedRows, setCollapsedRows] = useState<Record<string, boolean>>({});
   const [items, setItems] = useState<BillItem[]>(() => {
     const src = editingBill?.items ?? initialDraft?.items;
     if (src && src.length > 0) return [...src, makeEmptyItem()];
@@ -122,7 +132,7 @@ export const BillSheet: React.FC<Props> = ({
   const [activeSuggestRow, setActiveSuggestRow] = useState<string | null>(null);
   const [partyPhoneticSugs, setPartyPhoneticSugs] = useState<string[]>([]);
   const [partyDropdownOpen, setPartyDropdownOpen] = useState(false);
-  const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
   const [draftSavedAt, setDraftSavedAt] = useState<string>('');
   const [inBillSearch, setInBillSearch] = useState('');
   const [cameraOpen, setCameraOpen] = useState(false);
@@ -146,7 +156,16 @@ export const BillSheet: React.FC<Props> = ({
     setPaymentMode(editingBill?.paymentMode ?? initialDraft?.paymentMode ?? 'Cash');
     setPaidNow(editingBill ? String(editingBill.paidAmount || 0) : (initialDraft?.paidNow ?? '0'));
     setRemarks(editingBill?.remarks ?? initialDraft?.remarks ?? '');
-    setPhotoDataUrl(editingBill?.photoDataUrl ?? initialDraft?.photoDataUrl);
+    const initPhotos = editingBill?.photoDataUrls?.length
+      ? editingBill.photoDataUrls
+      : editingBill?.photoDataUrl
+        ? [editingBill.photoDataUrl]
+        : initialDraft?.photoDataUrls?.length
+          ? initialDraft.photoDataUrls
+          : initialDraft?.photoDataUrl
+            ? [initialDraft.photoDataUrl]
+            : [];
+    setPhotoDataUrls(initPhotos);
     const src = editingBill?.items ?? initialDraft?.items;
     const initItems = src && src.length > 0 ? [...src, makeEmptyItem()] : [makeEmptyItem()];
     setItems(initItems);
@@ -173,7 +192,8 @@ export const BillSheet: React.FC<Props> = ({
         dealerPhone,
         paidNow,
         remarks,
-        photoDataUrl,
+        photoDataUrl: photoDataUrls[0],
+        photoDataUrls,
         items: cleanItems,
         savedAt: new Date().toISOString(),
       };
@@ -182,7 +202,7 @@ export const BillSheet: React.FC<Props> = ({
       });
     }, 600);
     return () => window.clearTimeout(timer);
-  }, [open, editingBill, sessionDraftId, billNumber, date, paymentMode, dealerName, dealerPhone, paidNow, remarks, photoDataUrl, items]);
+  }, [open, editingBill, sessionDraftId, billNumber, date, paymentMode, dealerName, dealerPhone, paidNow, remarks, photoDataUrls, items]);
 
   // Strict totals calculation (Udhar uses BUY total, NOT sell!)
   const totals = useMemo(() => {
@@ -222,7 +242,7 @@ export const BillSheet: React.FC<Props> = ({
     setCameraOpen(true);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: 'environment' } },
+        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
         audio: false,
       });
       streamRef.current = stream;
@@ -241,7 +261,7 @@ export const BillSheet: React.FC<Props> = ({
     const canvas = document.createElement('canvas');
     let width = v.videoWidth;
     let height = v.videoHeight;
-    const maxDim = 1280;
+    const maxDim = 1920;
     if (width > maxDim || height > maxDim) {
       if (width >= height) {
         height = Math.round((height * maxDim) / width);
@@ -256,7 +276,9 @@ export const BillSheet: React.FC<Props> = ({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
-    setPhotoDataUrl(canvas.toDataURL('image/jpeg', 0.72));
+    const captured = canvas.toDataURL('image/jpeg', 0.85);
+    setPhotoDataUrls((prev) => [...prev, captured]);
+    setPhotosOpen(true);
     triggerHaptic(20);
     stopCamera();
     onSaved('ફોટો કેપ્ચર થયો!');
@@ -456,16 +478,19 @@ export const BillSheet: React.FC<Props> = ({
   };
 
   const handlePhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const files = Array.from(e.target.files ?? []);
+    if (!files.length) return;
     try {
-      const compressed = await compressImageFileToDataUrl(file);
-      setPhotoDataUrl(compressed);
+      const compressed = await Promise.all(files.map((f) => compressImageFileToDataUrl(f, 1920, 0.85)));
+      setPhotoDataUrls((prev) => [...prev, ...compressed]);
+      setPhotosOpen(true);
       triggerHaptic(15);
-      onSaved('ફોટો જોડાયો (compressed)!');
+      onSaved(`${compressed.length} ફોટો જોડાયો!`);
     } catch {
       triggerErrorHaptic();
       onError('ફોટો લોડ થઈ શક્યો નહીં.');
+    } finally {
+      e.target.value = '';
     }
   };
 
@@ -540,7 +565,8 @@ export const BillSheet: React.FC<Props> = ({
         dealerPhone: dealerPhone.trim(),
         paidNow,
         remarks: remarks.trim(),
-        photoDataUrl,
+        photoDataUrl: photoDataUrls[0],
+        photoDataUrls,
         items: cleanItems,
         savedAt: new Date().toISOString(),
       };
@@ -607,7 +633,8 @@ export const BillSheet: React.FC<Props> = ({
         paidAmount: paymentMode === 'Udhar' ? totals.paidNum : totals.buy,
         dueAmount: totals.due,
         remarks: remarks.trim(),
-        photoDataUrl,
+        photoDataUrl: photoDataUrls[0],
+        photoDataUrls,
         items: cleanItems.map((it) => ({
           ...it,
           buyTotal: round2(it.buyTotal),
@@ -641,13 +668,16 @@ export const BillSheet: React.FC<Props> = ({
 
   const handleVoiceFor = (onText: (t: string) => void) => {
     triggerHaptic(12);
-    startGujaratiVoice({
+    setVoiceListening(true);
+    const stop = startGujaratiVoice({
       onFinal: onText,
       onError: (msg) => {
         triggerErrorHaptic();
         onError(msg);
       },
+      onEnd: () => setVoiceListening(false),
     });
+    if (!stop) setVoiceListening(false);
   };
 
   return (
@@ -741,6 +771,7 @@ export const BillSheet: React.FC<Props> = ({
                 <input
                   type="text"
                   required
+                  data-no-global-translit="true"
                   enterKeyHint="next"
                   value={dealerName}
                   onFocus={() => setPartyDropdownOpen(true)}
@@ -767,11 +798,17 @@ export const BillSheet: React.FC<Props> = ({
               </div>
               {partyDropdownOpen && (() => {
                 const q = dealerName.trim().toLowerCase();
+                const qGuj = /^[a-z]+$/.test(q) ? transliterateWord(q).toLowerCase() : '';
+                const matchParty = (name: string, phone: string) => {
+                  if (!q) return true;
+                  const low = name.toLowerCase();
+                  return low.includes(q) || phone.includes(q) || (qGuj !== '' && low.includes(qGuj));
+                };
                 const dList = dealers
-                  .filter((d) => !q || d.name.toLowerCase().includes(q) || d.phone.includes(q))
+                  .filter((d) => matchParty(d.name, d.phone))
                   .map((d) => ({ id: d.id, name: d.name, phone: d.phone, tag: 'વેપારી' as const }));
                 const cList = customers
-                  .filter((c) => !q || c.name.toLowerCase().includes(q) || c.phone.includes(q))
+                  .filter((c) => matchParty(c.name, c.phone))
                   .filter((c) => !dList.some((d) => d.name.toLowerCase() === c.name.toLowerCase()))
                   .map((c) => ({ id: c.id, name: c.name, phone: c.phone, tag: 'ગ્રાહક' as const }));
                 const combined = [...dList, ...cList].slice(0, 8);
@@ -887,7 +924,128 @@ export const BillSheet: React.FC<Props> = ({
               </div>
             </div>
 
-            {/* Compact Non-Scrollable Mobile-First Cards */}
+            {cv2Mode ? (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[780px] border-collapse text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-[var(--ios-separator)] bg-[var(--ios-surface-2)] text-[11px] font-bold text-[var(--ios-label-2)]">
+                      <th className="w-10 px-2 py-2 text-center">ક્રમ</th>
+                      <th className="min-w-[160px] px-2 py-2">1. Name / વસ્તુનામ</th>
+                      <th className="w-[110px] px-2 py-2">2. Padtar / Kharid</th>
+                      <th className="w-[95px] px-2 py-2">3. Vajan</th>
+                      <th className="w-[105px] px-2 py-2 text-[var(--ios-amber)]">4. Kul Kharidi</th>
+                      <th className="w-[95px] px-2 py-2">વેચાણ ભાવ (₹)</th>
+                      <th className="w-[105px] px-2 py-2 text-[var(--ios-blue)]">5. Vechaan</th>
+                      <th className="w-[95px] px-2 py-2 text-right">નફો / એલર્ટ</th>
+                      <th className="w-8 px-1 py-2"></th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--ios-separator)]">
+                    {items.map((row, idx) => {
+                      const raw = getRaw(row);
+                      const mMatch = findMasterMatch(row.name);
+                      const rateMismatch = Boolean(mMatch && row.buyRate > 0 && Math.abs(mMatch.buyRate - row.buyRate) >= 0.01);
+                      const rateMatched = Boolean(mMatch && row.buyRate > 0 && Math.abs(mMatch.buyRate - row.buyRate) < 0.01);
+                      return (
+                        <tr key={row.id} className="align-top">
+                          <td className="px-1.5 py-2 text-center font-bold text-[var(--ios-blue)]">{idx + 1}</td>
+                          <td className="px-2 py-2">
+                            <input
+                              type="text"
+                              data-no-global-translit="true"
+                              value={row.name}
+                              onFocus={() => setActiveSuggestRow(row.id)}
+                              onBlur={() => setTimeout(() => setActiveSuggestRow((cur) => cur === row.id ? null : cur), 180)}
+                              onChange={(e) => applyInterlink(row.id, 'name', { name: e.target.value })}
+                              placeholder="2-3 અક્ષર: mag / ખાંડ"
+                              className="w-full rounded-lg border border-[var(--ios-separator)] bg-[var(--ios-surface)] px-2 py-1 text-xs font-semibold"
+                            />
+                          </td>
+                          <td className="px-2 py-2">
+                            <input
+                              type="text"
+                              inputMode="decimal"
+                              value={raw.buyRate}
+                              onChange={(e) => {
+                                const clean = sanitizeDecimal(e.target.value);
+                                setRowRaw(row.id, { buyRate: clean }, row);
+                                applyInterlink(row.id, 'buyRate', { buyRate: parseStrictNumber(clean) ?? 0 }, { buyRate: clean });
+                              }}
+                              placeholder="Auto ÷"
+                              className={`w-full rounded-lg border px-2 py-1 text-xs font-bold tabular-nums ${rateMismatch ? 'border-[var(--ios-red)] text-[var(--ios-red)]' : rateMatched ? 'border-[var(--ios-green)] text-[var(--ios-green)]' : 'border-[var(--ios-separator)]'}`}
+                            />
+                          </td>
+                          <td className="px-2 py-2">
+                            <input
+                              type="text"
+                              inputMode="decimal"
+                              value={raw.qtyNum}
+                              onChange={(e) => handleQtyNumChange(row, e.target.value)}
+                              placeholder="0"
+                              className="w-full rounded-lg border border-[var(--ios-separator)] bg-[var(--ios-surface)] px-2 py-1 text-xs tabular-nums"
+                            />
+                          </td>
+                          <td className="px-2 py-2">
+                            <input
+                              type="text"
+                              inputMode="decimal"
+                              value={raw.buyTotal}
+                              onChange={(e) => {
+                                const cleanExpr = e.target.value.replace(/[^0-9.+\-*/()]/g, '');
+                                setRowRaw(row.id, { buyTotal: cleanExpr }, row);
+                                if (/^[0-9]+(\.[0-9]*)?$/.test(cleanExpr)) {
+                                  applyInterlink(row.id, 'buyTotal', { buyTotal: parseStrictNumber(cleanExpr) ?? 0 }, { buyTotal: cleanExpr });
+                                }
+                              }}
+                              placeholder="0"
+                              className="w-full rounded-lg border border-[var(--ios-amber)]/40 bg-[var(--ios-amber-bg)]/40 px-2 py-1 text-xs font-bold tabular-nums text-[var(--ios-amber)]"
+                            />
+                          </td>
+                          <td className="px-2 py-2">
+                            <input
+                              type="text"
+                              inputMode="decimal"
+                              value={raw.sellRate}
+                              onChange={(e) => {
+                                const clean = sanitizeDecimal(e.target.value);
+                                setRowRaw(row.id, { sellRate: clean }, row);
+                                applyInterlink(row.id, 'sellRate', { sellRate: parseStrictNumber(clean) ?? 0 }, { sellRate: clean });
+                              }}
+                              placeholder="0"
+                              className="w-full rounded-lg border border-[var(--ios-separator)] bg-[var(--ios-surface)] px-2 py-1 text-xs tabular-nums"
+                            />
+                          </td>
+                          <td className="px-2 py-2">
+                            <input
+                              type="text"
+                              inputMode="decimal"
+                              value={raw.sellTotal}
+                              onChange={(e) => {
+                                const clean = sanitizeDecimal(e.target.value);
+                                setRowRaw(row.id, { sellTotal: clean }, row);
+                                applyInterlink(row.id, 'sellTotal', { sellTotal: parseStrictNumber(clean) ?? 0 }, { sellTotal: clean });
+                              }}
+                              placeholder="0"
+                              className="w-full rounded-lg border border-[var(--ios-blue)]/40 bg-[var(--ios-blue-bg)]/40 px-2 py-1 text-xs font-bold tabular-nums text-[var(--ios-blue)]"
+                            />
+                          </td>
+                          <td className={`px-2 py-2 text-right font-bold tabular-nums ${row.margin >= 0 ? 'text-[var(--ios-green)]' : 'text-[var(--ios-red)]'}`}>
+                            {formatRupee(row.margin)}
+                          </td>
+                          <td className="px-1 py-2 text-center">
+                            {items.length > 1 && (
+                              <button type="button" onClick={() => setItems((prev) => prev.filter((x) => x.id !== row.id))} className="text-[var(--ios-red)]">
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
             <div className="divide-y divide-[var(--ios-separator)]">
               {items.map((row, idx) => {
                 const raw = getRaw(row);
@@ -907,6 +1065,36 @@ export const BillSheet: React.FC<Props> = ({
                 const gujChips = activeSuggestRow === row.id && row.name.trim().length >= 2
                   ? getEngToGujSuggestions(lastWord)
                   : [];
+                const isCollapsed = !!collapsedRows[row.id];
+
+                if (isCollapsed && row.name.trim() !== '') {
+                  return (
+                    <div
+                      key={row.id}
+                      onClick={() => setCollapsedRows((p) => ({ ...p, [row.id]: false }))}
+                      className="flex cursor-pointer items-center justify-between gap-2 px-2.5 py-2 hover:bg-[var(--ios-fill)]/50"
+                    >
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--ios-fill)] text-[10px] font-bold tabular-nums text-[var(--ios-label-2)]">
+                          {idx + 1}
+                        </span>
+                        <span className="truncate text-xs font-bold text-[var(--ios-label)]">
+                          {row.name}
+                        </span>
+                        {row.qtyText && (
+                          <span className="shrink-0 text-[11px] text-[var(--ios-label-2)]">({row.qtyText})</span>
+                        )}
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1.5 text-[11px] font-bold tabular-nums">
+                        <span className="text-[var(--ios-amber)]">{formatRupee(row.buyTotal)}</span>
+                        <span className="text-[var(--ios-blue)]">{formatRupee(row.sellTotal)}</span>
+                        <span className={row.margin >= 0 ? 'text-[var(--ios-green)]' : 'text-[var(--ios-red)]'}>
+                          {row.margin >= 0 ? '+' : ''}{formatRupee(row.margin)}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                }
 
                 return (
                   <div
@@ -916,14 +1104,21 @@ export const BillSheet: React.FC<Props> = ({
                         ? 'bg-[var(--ios-blue-bg)]/60 ring-1 ring-inset ring-[var(--ios-blue)]/40'
                         : rowLoss
                           ? 'bg-[var(--ios-red-bg)]/35'
-                          : ''
+                          : showAddMaster
+                            ? 'border-l-4 border-l-[var(--ios-amber)] bg-[var(--ios-amber-bg)]/20'
+                            : ''
                     }`}
                   >
-                    {/* Row 1: # + Item Name + Mic + Delete */}
+                    {/* Row 1: # + Item Name + Mic + Collapse + Delete */}
                     <div className="flex items-start gap-2">
-                      <span className="mt-1.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--ios-fill)] text-[11px] font-bold tabular-nums text-[var(--ios-label-2)]">
+                      <button
+                        type="button"
+                        onClick={() => row.name.trim() && setCollapsedRows((p) => ({ ...p, [row.id]: true }))}
+                        className="mt-1.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--ios-fill)] text-[11px] font-bold tabular-nums text-[var(--ios-label-2)]"
+                        title="નાનું કરો (Minimize)"
+                      >
                         {idx + 1}
-                      </span>
+                      </button>
 
                       <div className="min-w-0 flex-1">
                         <div className={`flex items-center gap-1 rounded-xl border px-2.5 bg-[var(--ios-surface)] ${
@@ -980,9 +1175,21 @@ export const BillSheet: React.FC<Props> = ({
                           )}
                           {showAddMaster && (
                             <button
+                              ref={(el) => { rowRefs.current[`${row.id}_addmaster`] = el; }}
                               type="button"
-                              onClick={() => handleAddRowToMaster(row)}
-                              className="inline-flex items-center gap-0.5 rounded-md border border-[var(--ios-green)]/40 bg-[var(--ios-green-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--ios-green)]"
+                              onClick={async () => {
+                                await handleAddRowToMaster(row);
+                                const nextRow = items[idx + 1];
+                                if (nextRow) setTimeout(() => rowRefs.current[`${nextRow.id}_name`]?.focus(), 30);
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  const nextRow = items[idx + 1];
+                                  if (nextRow) rowRefs.current[`${nextRow.id}_name`]?.focus();
+                                }
+                              }}
+                              className="inline-flex items-center gap-0.5 rounded-md border border-[var(--ios-green)]/40 bg-[var(--ios-green-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--ios-green)] focus:outline-none focus:ring-2 focus:ring-[var(--ios-green)]"
                             >
                               <Plus className="h-2.5 w-2.5" /> માસ્ટર
                             </button>
@@ -1101,7 +1308,7 @@ export const BillSheet: React.FC<Props> = ({
                             }
                           }}
                           placeholder="0"
-                          className="w-full rounded-xl border border-[var(--ios-separator)] bg-[var(--ios-surface)] px-2 py-1.5 text-sm font-semibold tabular-nums text-[var(--ios-label)] focus:outline-none focus:ring-2 focus:ring-[var(--ios-blue)]/40"
+                          className="w-full rounded-xl border border-[var(--ios-separator)] bg-[var(--ios-surface)] px-2 py-1.5 text-sm font-semibold tabular-nums text-[var(--ios-label)] transition focus:border-[var(--ios-blue)] focus:bg-[var(--ios-blue-bg)]/40 focus:outline-none focus:ring-2 focus:ring-[var(--ios-blue)]/40"
                         />
                       </label>
 
@@ -1190,6 +1397,10 @@ export const BillSheet: React.FC<Props> = ({
                           onKeyDown={(e) => {
                             if (e.key === 'Enter') {
                               e.preventDefault();
+                              if (showAddMaster) {
+                                rowRefs.current[`${row.id}_addmaster`]?.focus();
+                                return;
+                              }
                               const nextRow = items[idx + 1];
                               if (nextRow) rowRefs.current[`${nextRow.id}_name`]?.focus();
                             }
@@ -1203,15 +1414,24 @@ export const BillSheet: React.FC<Props> = ({
                     {/* Row 3: Status Pills (Auto ÷ / Master Update / Profit + %) */}
                     <div className="flex flex-wrap items-center justify-between gap-1.5 pl-8">
                       <div className="flex flex-wrap items-center gap-1">
-                        <span
-                          className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                        <button
+                          type="button"
+                          onClick={() => {
+                            triggerHaptic(10);
+                            setItems((prev) =>
+                              prev.map((it) =>
+                                it.id === row.id ? { ...it, autoBuyMode: !it.autoBuyMode } : it
+                              )
+                            );
+                          }}
+                          className={`key-press-fx rounded px-2 py-0.5 text-[10px] font-bold transition ${
                             row.autoBuyMode
-                              ? 'bg-[var(--ios-blue-bg)] text-[var(--ios-blue)]'
-                              : 'bg-[var(--ios-fill)] text-[var(--ios-label-2)]'
+                              ? 'bg-[var(--ios-blue)] text-white'
+                              : 'bg-[var(--ios-amber-bg)] text-[var(--ios-amber)]'
                           }`}
                         >
                           {row.autoBuyMode ? 'Auto ÷' : 'Manual'}
-                        </span>
+                        </button>
                         {rateMismatch && mMatch && (
                           <>
                             <span className="rounded bg-[var(--ios-red-bg)] px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-[var(--ios-red)]">
@@ -1244,6 +1464,7 @@ export const BillSheet: React.FC<Props> = ({
                 );
               })}
             </div>
+            )}
           </div>
 
           {/* Loss Alert Banner */}
@@ -1281,10 +1502,17 @@ export const BillSheet: React.FC<Props> = ({
               </p>
             </div>
             <div>
-              <p className="text-[11px] font-semibold text-[var(--ios-label-2)]">નફો / ખોટ</p>
+              <p className="text-[11px] font-semibold text-[var(--ios-label-2)]">
+                {totals.margin >= 0 ? 'અંદાજિત નફો' : 'ખોટ (Loss)'}
+              </p>
               <p className={`mt-0.5 text-base font-bold tabular-nums sm:text-lg ${totals.margin >= 0 ? 'text-[var(--ios-green)]' : 'text-[var(--ios-red)]'}`}>
                 {totals.margin >= 0 ? '+' : ''}{formatRupee(totals.margin)}
               </p>
+              {totals.buy > 0 && (
+                <p className={`text-[10px] font-bold tabular-nums ${totals.marginPct >= 0 ? 'text-[var(--ios-green)]' : 'text-[var(--ios-red)]'}`}>
+                  {Math.abs(totals.marginPct)}% {totals.marginPct >= 0 ? 'નફો' : 'ખોટ'}
+                </p>
+              )}
             </div>
           </div>
 
@@ -1346,37 +1574,54 @@ export const BillSheet: React.FC<Props> = ({
             </label>
           </div>
 
-          {/* Photo Capture / Upload */}
-          <div className="ios-card space-y-2 p-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => void openLiveCamera()}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[var(--ios-blue)] px-3 py-2 text-xs font-semibold text-white"
-              >
-                <Camera className="h-4 w-4" /> કેમેરાથી ફોટો લો
-              </button>
-              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[var(--ios-fill)] px-3 py-2 text-xs font-semibold text-[var(--ios-label)]">
-                <ImagePlus className="h-4 w-4" /> ગેલેરી
-                <input type="file" accept="image/*" className="hidden" onChange={handlePhotoSelect} />
-              </label>
-              {photoDataUrl && (
-                <button
-                  type="button"
-                  onClick={() => setPhotoDataUrl(undefined)}
-                  className="ml-auto text-xs font-semibold text-[var(--ios-red)]"
-                >
-                  ફોટો હટાવો
-                </button>
-              )}
-            </div>
-            {photoDataUrl && (
-              <img
-                src={photoDataUrl}
-                alt="બિલ ફોટો"
-                onClick={() => setLightboxOpen(true)}
-                className="max-h-44 w-full cursor-zoom-in rounded-xl bg-black/5 object-contain"
-              />
+          {/* Compact Collapsible Multi-Photo Section */}
+          <div className="ios-card p-2.5">
+            <button
+              type="button"
+              onClick={() => setPhotosOpen((v) => !v)}
+              className="flex w-full items-center justify-between text-xs font-bold text-[var(--ios-label-2)]"
+            >
+              <span>📷 બિલ ફોટો ({photoDataUrls.length})</span>
+              <span className="text-[var(--ios-blue)]">{photosOpen ? 'છુપાવો ▲' : 'ફોટો ઉમેરો / જુઓ ▼'}</span>
+            </button>
+            {(photosOpen || photoDataUrls.length > 0) && (
+              <div className="mt-2.5 space-y-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void openLiveCamera()}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[var(--ios-blue)] px-3 py-1.5 text-xs font-semibold text-white"
+                  >
+                    <Camera className="h-3.5 w-3.5" /> કેમેરા
+                  </button>
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[var(--ios-fill)] px-3 py-1.5 text-xs font-semibold text-[var(--ios-label)]">
+                    <ImagePlus className="h-3.5 w-3.5" /> ગેલેરી (Multiple)
+                    <input type="file" accept="image/*" multiple className="hidden" onChange={handlePhotoSelect} />
+                  </label>
+                </div>
+                {photoDataUrls.length > 0 && (
+                  <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+                    {photoDataUrls.map((url, idx) => (
+                      <div key={idx} className="relative overflow-hidden rounded-xl border border-[var(--ios-separator)] bg-black/5">
+                        <img
+                          src={url}
+                          alt={`બિલ ફોટો ${idx + 1}`}
+                          onClick={() => setLightboxUrl(url)}
+                          className="h-24 w-full cursor-zoom-in object-cover"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setPhotoDataUrls((prev) => prev.filter((_, i) => i !== idx))}
+                          className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-black/70 text-[10px] font-bold text-white"
+                          aria-label="ફોટો હટાવો"
+                        >
+                          ✕
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             )}
           </div>
 
@@ -1431,12 +1676,12 @@ export const BillSheet: React.FC<Props> = ({
         </div>
       )}
 
-      {lightboxOpen && photoDataUrl && (
+      {lightboxUrl && (
         <div
           className="fixed inset-0 z-[60] flex items-center justify-center bg-black/90 p-4"
-          onClick={() => setLightboxOpen(false)}
+          onClick={() => setLightboxUrl(null)}
         >
-          <img src={photoDataUrl} alt="બિલ ફોટો" className="max-h-[90dvh] max-w-full rounded-xl object-contain" />
+          <img src={lightboxUrl} alt="બિલ ફોટો" className="max-h-[90dvh] max-w-full rounded-xl object-contain" />
         </div>
       )}
     </div>

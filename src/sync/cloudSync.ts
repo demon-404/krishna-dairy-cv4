@@ -17,7 +17,18 @@ export function saveShopCredentials(shopCode: string, pin: string): void {
   localStorage.setItem(KEY_SHOP_PIN, pin.trim());
 }
 
+export async function saveLocalSnapshot(): Promise<void> {
+  try {
+    const snapshot = await exportBackupJson();
+    localStorage.setItem('cv4_auto_snapshot', snapshot);
+    localStorage.setItem('cv4_auto_snapshot_at', new Date().toISOString());
+  } catch {
+    // ignore quota errors if photos are large
+  }
+}
+
 export async function silentPushCloudSync(): Promise<{ ok: boolean; reason?: string }> {
+  void saveLocalSnapshot();
   if (!isCloudSyncConfigured()) return { ok: false, reason: 'not_configured' };
   if (!navigator.onLine) return { ok: false, reason: 'offline' };
   const { shopCode, pin } = getSavedShopCredentials();

@@ -119,6 +119,56 @@
   }
 }
 
+.cv2-mode {
+  --ios-bg: #eef2f6;
+  --ios-surface: #ffffff;
+  --ios-surface-2: #f8fafc;
+  --ios-separator: #cbd5e1;
+  --ios-label: #0f172a;
+  --ios-label-2: #475569;
+  --ios-label-3: #64748b;
+  --ios-blue: #0d47a1;
+  --ios-blue-bg: #e3f2fd;
+  --ios-green: #1b5e20;
+  --ios-green-bg: #e8f5e9;
+  --ios-amber: #e65100;
+  --ios-amber-bg: #fff3e0;
+  --ios-red: #b71c1c;
+  --ios-red-bg: #ffebee;
+  --ios-fill: #e2e8f0;
+}
+
+.cv2-mode body {
+  background-image: none;
+  background-color: #eef2f6;
+}
+
+.cv2-mode header.ios-glass {
+  background: #0d47a1;
+  color: #ffffff;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.cv2-mode header.ios-glass h1,
+.cv2-mode header.ios-glass p {
+  color: #ffffff;
+}
+
+.cv2-mode .ios-card {
+  background: #ffffff;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border-radius: 10px;
+  border: 1px solid #cbd5e1;
+}
+
+.cv2-mode select {
+  color-scheme: light;
+  color: #0f172a;
+  background-color: #ffffff;
+}
+
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }

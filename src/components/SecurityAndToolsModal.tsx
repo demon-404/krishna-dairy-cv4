@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { Cloud, RotateCcw, Shield, Sparkles, X } from 'lucide-react';
-import { clearAllLocalData, db, importFromCV3IndexedDB, logAudit } from '../db';
+import { Cloud, RotateCcw, Shield, Sparkles, Trash2, X } from 'lucide-react';
+import { clearAllLocalData, db, exportBackupJson, importBackupJson, importFromCV3IndexedDB, logAudit } from '../db';
 import type { AuditEntry, Bill, Customer, DudhEntry, MasterItem, TrashEntry } from '../types';
 import { formatRupee, round2 } from '../utils/gujarati';
 import { isCloudSyncConfigured } from '../sync/config';
@@ -103,15 +103,41 @@ export const SecurityAndToolsModal: React.FC<Props> = ({
               <p className="text-center text-sm text-[var(--ios-label-2)]">Trash ખાલી છે.</p>
             ) : (
               <div className="space-y-2">
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (!confirm('Trash માંના બધા બિલ કાયમ માટે કાઢી નાખવા છે?')) return;
+                      await db.trash.clear();
+                      onToast('Trash સાફ થઈ ગયું!');
+                    }}
+                    className="rounded-full bg-[var(--ios-red-bg)] px-3 py-1 text-xs font-bold text-[var(--ios-red)]"
+                  >
+                    બધા સાફ કરો (Clear All)
+                  </button>
+                </div>
                 {trash.map((t) => (
                   <div key={t.id} className="flex items-center justify-between gap-2 rounded-xl bg-[var(--ios-surface-2)] p-2.5 text-xs">
                     <div>
                       <p className="font-bold">{t.bill.dealerName}</p>
                       <p className="text-[var(--ios-label-2)]">{formatRupee(t.bill.totalSelling)}</p>
                     </div>
-                    <button type="button" onClick={() => restoreTrash(t)} className="inline-flex items-center gap-1 rounded-full bg-[var(--ios-green-bg)] px-2.5 py-1 font-bold text-[var(--ios-green)]">
-                      <RotateCcw className="h-3 w-3" /> Restore
-                    </button>
+                    <div className="flex items-center gap-1.5">
+                      <button type="button" onClick={() => restoreTrash(t)} className="inline-flex items-center gap-1 rounded-full bg-[var(--ios-green-bg)] px-2.5 py-1 font-bold text-[var(--ios-green)]">
+                        <RotateCcw className="h-3 w-3" /> Restore
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await db.trash.delete(t.id);
+                          onToast('બિલ કાયમ માટે હટાવ્યું');
+                        }}
+                        className="rounded-full bg-[var(--ios-red-bg)] p-1.5 text-[var(--ios-red)]"
+                        aria-label="કાયમ માટે હટાવો"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -149,6 +175,45 @@ export const SecurityAndToolsModal: React.FC<Props> = ({
                 <button type="button" onClick={() => { saveShopCredentials(shopCode, pin); onToast('Shop Code & PIN સેવ થયા!'); }} className="flex-1 rounded-xl bg-[var(--ios-blue)] py-2 text-xs font-bold text-white">સેવ કરો</button>
                 <button type="button" onClick={async () => { const r = await silentPushCloudSync(); onToast(r.ok ? 'Cloud પર સિંક થયું!' : 'Offline / credentials બાકી છે'); }} className="rounded-xl bg-[var(--ios-fill)] px-3 py-2 text-xs font-bold">Push</button>
                 <button type="button" onClick={async () => { const r = await silentPullCloudSync(); onToast(r.ok ? 'Cloud માંથી અપડેટ થયું!' : 'Offline / credentials બાકી છે'); }} className="rounded-xl bg-[var(--ios-fill)] px-3 py-2 text-xs font-bold">Pull</button>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const json = await exportBackupJson();
+                    const blob = new Blob([json], { type: 'application/json' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = `krishna-dairy-cv4-backup-${new Date().toISOString().slice(0, 10)}.json`;
+                    a.click();
+                    URL.revokeObjectURL(url);
+                    onToast('JSON બેકઅપ ડાઉનલોડ થયું!');
+                  }}
+                  className="rounded-xl bg-[var(--ios-green-bg)] py-2.5 text-xs font-bold text-[var(--ios-green)]"
+                >
+                  📥 JSON બેકઅપ લો
+                </button>
+                <label className="flex cursor-pointer items-center justify-center rounded-xl bg-[var(--ios-amber-bg)] py-2.5 text-xs font-bold text-[var(--ios-amber)]">
+                  📤 JSON રિસ્ટોર
+                  <input
+                    type="file"
+                    accept=".json"
+                    className="hidden"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      try {
+                        const res = await importBackupJson(await file.text());
+                        onToast(`રિસ્ટોર: ${res.bills} બિલ, ${res.items} વસ્તુ`);
+                      } catch {
+                        onToast('અમાન્ય JSON ફાઈલ!');
+                      } finally {
+                        e.target.value = '';
+                      }
+                    }}
+                  />
+                </label>
               </div>
               <button
                 type="button"

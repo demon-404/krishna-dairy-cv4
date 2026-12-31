@@ -2,7 +2,7 @@ export type PaymentMode = 'Cash' | 'UPI' | 'Udhar';
 export type BillType = 'sale' | 'purchase';
 export type QtyUnit = 'kg' | 'g' | 'L' | 'ml' | 'pcs' | 'pack';
 export type KharchCategory = 'dukan' | 'ghar';
-export type GharPerson = 'રાજનીશ' | 'ચંદ્રેશ';
+export type GharPerson = 'રજનીશ' | 'ચંદ્રેશ';
 
 export interface BillItem {
   id: string;
@@ -40,6 +40,7 @@ export interface Bill {
   payments?: UdharPayment[];
   remarks: string;
   photoDataUrl?: string;
+  photoDataUrls?: string[];
   items: BillItem[];
   totalBuying: number;
   totalSelling: number;
@@ -108,7 +109,7 @@ export interface KharchEntry {
   label: string;
   amount: number;
   category?: KharchCategory; // 'dukan' = દુકાન ખર્ચ, 'ghar' = ઘર ખર્ચ
-  person?: GharPerson; // 'રાજનીશ' | 'ચંદ્રેશ' (only for ghar kharch)
+  person?: GharPerson; // 'રજનીશ' | 'ચંદ્રેશ' (only for ghar kharch)
 }
 
 export interface TrashEntry {
@@ -134,6 +135,7 @@ export interface DraftBill {
   paidNow: string;
   remarks: string;
   photoDataUrl?: string;
+  photoDataUrls?: string[];
   items: BillItem[];
   savedAt: string;
 }

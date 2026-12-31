@@ -130,13 +130,36 @@ export async function seedInitialDataIfEmpty(): Promise<void> {
     await db.masterItems.bulkPut(defaults);
   }
 
-  const dealerCount = await db.dealers.count();
-  if (dealerCount === 0) {
+  // Remove legacy seeded default dealers if present
+  await db.dealers.bulkDelete(['d_1', 'd_2']);
+
+  // Seed 1 complex dummy bill if bills table is empty
+  const billCount = await db.bills.count();
+  if (billCount === 0) {
     const now = new Date().toISOString();
-    await db.dealers.bulkPut([
-      { id: 'd_1', key: normalizePartyKey('કોટેશ્વર ટ્રેડર્સ'), name: 'કોટેશ્વર ટ્રેડર્સ', phone: '9825011223', notes: 'મુખ્ય કિરાણા વેપારી', createdAt: now },
-      { id: 'd_2', key: normalizePartyKey('ગોકુલ ડેરી ફાર્મ'), name: 'ગોકુલ ડેરી ફાર્મ', phone: '9879044556', notes: 'રોજનું દૂધ અને છાશ', createdAt: now },
-    ]);
+    const today = todayISO();
+    await db.bills.put({
+      id: 'dummy_complex_1',
+      billNumber: '401',
+      date: today,
+      billType: 'sale',
+      paymentMode: 'Udhar',
+      dealerName: 'રમેશભાઈ પટેલ',
+      dealerPhone: '9879012345',
+      paidAmount: 500,
+      dueAmount: 650, // totalBuying (1150) - paidAmount (500)
+      remarks: '1 કોમ્પ્લેક્સ ટેસ્ટ બિલ (ઉધાર + Auto ÷ + નફો%)',
+      items: [
+        { id: 'dc_1', name: 'મગ', qtyText: '2.5kg', qty: 2.5, qtyUnit: 'kg', buyRate: 92, buyTotal: 230, sellRate: 110, sellTotal: 275, margin: 45, autoBuyMode: false, unit: 'kg' },
+        { id: 'dc_2', name: 'સિંગતેલ', qtyText: '2L', qty: 2, qtyUnit: 'L', buyRate: 150, buyTotal: 300, sellRate: 175, sellTotal: 350, margin: 50, autoBuyMode: true, unit: 'L' },
+        { id: 'dc_3', name: 'જીરું', qtyText: '2kg', qty: 2, qtyUnit: 'kg', buyRate: 310, buyTotal: 620, sellRate: 380, sellTotal: 760, margin: 140, autoBuyMode: false, unit: 'kg' },
+      ],
+      totalBuying: 1150,
+      totalSelling: 1385,
+      totalMargin: 235,
+      createdAt: now,
+      updatedAt: now,
+    });
   }
 }
 

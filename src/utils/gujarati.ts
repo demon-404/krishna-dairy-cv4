@@ -25,7 +25,7 @@ export const GUJ_DICT: Record<string, string> = {
   paneer: 'પનીર', butter: 'માખણ',
   ramesh: 'રમેશ', patel: 'પટેલ', shah: 'શાહ', bhai: 'ભાઈ',
   dairy: 'ડેરી', traders: 'ટ્રેડર્સ', store: 'સ્ટોર',
-  rajnish: 'રાજનીશ', chandresh: 'ચંદ્રેશ',
+  rajnish: 'રજનીશ', chandresh: 'ચંદ્રેશ',
 };
 
 const CONSONANTS: [string, string][] = [

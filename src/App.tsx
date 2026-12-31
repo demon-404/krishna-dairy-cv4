@@ -53,6 +53,7 @@ type TabKey = 'bills' | 'drafts' | 'dealers' | 'customers' | 'dairy' | 'report' 
 export const App: React.FC = () => {
   const [tab, setTab] = useState<TabKey>('bills');
   const [dark, setDark] = useState<boolean>(() => localStorage.getItem('cv4_theme') === 'dark');
+  const [cv2Mode, setCv2Mode] = useState<boolean>(() => localStorage.getItem('cv4_ui_mode') === 'cv2');
   const [hideTotals, setHideTotals] = useState<boolean>(() => localStorage.getItem('cv4_privacy') === '1');
   const [toast, setToast] = useState<{ msg: string; kind: 'ok' | 'error' } | null>(null);
   const [syncPromptOpen, setSyncPromptOpen] = useState(false);
@@ -74,7 +75,20 @@ export const App: React.FC = () => {
 
   const [billSearch, setBillSearch] = useState('');
   const [period, setPeriod] = useState<'all' | 'today' | 'week' | 'month'>('all');
+  const [udharOnly, setUdharOnly] = useState(false);
+  const [allExpanded, setAllExpanded] = useState(false);
   const [dealerSearch, setDealerSearch] = useState('');
+  const [newDealerName, setNewDealerName] = useState('');
+  const [newDealerPhone, setNewDealerPhone] = useState('');
+  const [newDealerNotes, setNewDealerNotes] = useState('');
+  const [hiddenDealers, setHiddenDealers] = useState<string[]>(() => {
+    try {
+      const s = localStorage.getItem('cv4_hidden_dealers');
+      return s ? (JSON.parse(s) as string[]) : [];
+    } catch {
+      return [];
+    }
+  });
   const [masterSearch, setMasterSearch] = useState('');
   const [expandedDates, setExpandedDates] = useState<Record<string, boolean>>({});
   const [expandedBills, setExpandedBills] = useState<Record<string, boolean>>({});
@@ -129,6 +143,11 @@ export const App: React.FC = () => {
   }, [dark]);
 
   useEffect(() => {
+    document.documentElement.classList.toggle('cv2-mode', cv2Mode);
+    localStorage.setItem('cv4_ui_mode', cv2Mode ? 'cv2' : 'ios');
+  }, [cv2Mode]);
+
+  useEffect(() => {
     localStorage.setItem('cv4_privacy', hideTotals ? '1' : '0');
   }, [hideTotals]);
 
@@ -154,6 +173,7 @@ export const App: React.FC = () => {
     const weekAgo = new Date(Date.now() - 6 * 86400000).toISOString().slice(0, 10);
 
     return bills.filter((b) => {
+      if (udharOnly && !(b.dueAmount > 0)) return false;
       if (period === 'today' && b.date !== today) return false;
       if (period === 'week' && b.date < weekAgo) return false;
       if (period === 'month' && !b.date.startsWith(monthPrefix)) return false;
@@ -165,7 +185,7 @@ export const App: React.FC = () => {
       const hitItem = b.items.some((it) => it.name.toLowerCase().includes(q));
       return hitHeader || hitItem;
     });
-  }, [bills, billSearch, period]);
+  }, [bills, billSearch, period, udharOnly]);
 
   const summary = useMemo(() => {
     const buy = round2(filteredBills.reduce((s, b) => s + (b.totalBuying || 0), 0));
@@ -227,18 +247,21 @@ export const App: React.FC = () => {
     }
     const q = dealerSearch.trim().toLowerCase();
     return Array.from(map.values())
+      .filter((d) => !hiddenDealers.includes(d.key))
       .filter((d) => !q || d.name.toLowerCase().includes(q) || d.phone.includes(q))
       .sort((a, b) => b.sell + b.buy - (a.sell + a.buy));
-  }, [dealers, bills, dealerSearch]);
+  }, [dealers, bills, dealerSearch, hiddenDealers]);
 
   const filteredMaster = useMemo(
     () => (masterSearch.trim() ? smartMatchMasterItems(masterSearch, masterItems) : masterItems),
     [masterItems, masterSearch]
   );
 
-  const setAllDateExpand = (open: boolean) => {
+  const toggleAllDateExpand = () => {
+    const nextState = !allExpanded;
+    setAllExpanded(nextState);
     const next: Record<string, boolean> = {};
-    for (const g of dateGroups) next[g.dateKey] = open;
+    for (const g of dateGroups) next[g.dateKey] = nextState;
     setExpandedDates(next);
   };
 
@@ -320,6 +343,14 @@ export const App: React.FC = () => {
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => { triggerHaptic(10); setCv2Mode((v) => !v); showToast(!cv2Mode ? 'CV2 Classic મોડ ચાલુ' : 'Apple iOS મોડ ચાલુ'); }}
+              className={`flex h-8 items-center justify-center rounded-full px-2.5 text-[11px] font-bold md:h-9 ${cv2Mode ? 'bg-white text-[#0d47a1]' : 'bg-[var(--ios-fill)] text-[var(--ios-label)]'}`}
+              title="UI મોડ બદલો (iOS / CV2 Classic)"
+            >
+              {cv2Mode ? 'CV2' : 'iOS'}
+            </button>
             <button type="button" onClick={() => { triggerHaptic(10); setHideTotals((v) => !v); }} className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--ios-fill)] text-[var(--ios-label)] md:h-9 md:w-9" aria-label="રકમ છુપાવો">
               {hideTotals ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
             </button>
@@ -352,9 +383,9 @@ export const App: React.FC = () => {
           <>
             <TopBhaavSearch masterItems={masterItems} onQuickToast={showToast} />
 
-            {/* 1. Online Sync Prompt Banner ("Sync kardu?") */}
+            {/* Online Sync Prompt Banner ("Sync kardu?") */}
             {syncPromptOpen && (
-              <div className="ios-card flex flex-wrap items-center justify-between gap-2 bg-[var(--ios-blue-bg)] px-3.5 py-2.5">
+              <div className="ios-card flex flex-wrap items-center justify-between gap-2 bg-[var(--ios-blue-bg)] px-3.5 py-2">
                 <span className="text-xs font-bold text-[var(--ios-blue)]">
                   🌐 બીજા ડિવાઈસ પરથી નવો ડેટા મળ્યો છે — Sync કરવું છે?
                 </span>
@@ -381,73 +412,18 @@ export const App: React.FC = () => {
               </div>
             )}
 
-            {/* 2. Daily Backup Reminder Banner */}
-            {!backupDismissed && bills.length > 0 && (
-              <div className="ios-card flex flex-wrap items-center justify-between gap-2 bg-[var(--ios-green-bg)] px-3.5 py-2.5">
-                <span className="text-xs font-bold text-[var(--ios-green)]">
-                  💾 આજનો બેકઅપ હજુ લેવાયો નથી — 1-ક્લિકમાં JSON સેવ કરો.
-                </span>
-                <div className="flex gap-1.5">
-                  <button
-                    type="button"
-                    onClick={handleExportBackup}
-                    className="rounded-full bg-[var(--ios-green)] px-3 py-1 text-xs font-bold text-white"
-                  >
-                    હવે બેકઅપ લો
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      localStorage.setItem('cv4_backup_dismiss_date', new Date().toISOString().slice(0, 10));
-                      setBackupDismissed(true);
-                    }}
-                    className="rounded-full bg-[var(--ios-fill)] px-2.5 py-1 text-xs font-semibold text-[var(--ios-label)]"
-                  >
-                    પછી
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* 3. AI Smart Tip Banner */}
-            {(() => {
-              const lowCount = masterItems.filter((i) => i.stockQty <= i.lowStockThreshold).length;
-              const totalDue = round2(bills.reduce((s, b) => s + (b.dueAmount || 0), 0));
-              const tips = [
-                `આજે કુલ ${bills.length} બિલ • નફો ${mask(formatRupee(summary.margin))} (${summary.marginPct}%)`,
-                lowCount > 0 ? `⚠️ ${lowCount} વસ્તુઓનો સ્ટોક ઓછો છે — માસ્ટર ટેબ તપાસો.` : '✅ બધી વસ્તુઓનો સ્ટોક પૂરતો છે!',
-                totalDue > 0 ? `📒 બિલ બાકી ઉધાર: ${mask(formatRupee(totalDue))} — વેપારી/ગ્રાહક ખાતું તપાસો.` : '🎉 કોઈ બિલ ઉધાર બાકી નથી!',
-              ];
-              return (
-                <div className="ios-card flex items-center justify-between gap-2 bg-[var(--ios-surface-2)] px-3.5 py-2">
-                  <span className="text-xs font-semibold text-[var(--ios-label)]">
-                    💡 {tips[tipIndex % tips.length]}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => { triggerHaptic(8); setTipIndex((i) => i + 1); }}
-                    className="shrink-0 rounded-full bg-[var(--ios-fill)] px-2.5 py-1 text-[11px] font-bold text-[var(--ios-blue)]"
-                  >
-                    🔄 બીજી ટિપ
-                  </button>
-                </div>
-              );
-            })()}
-
             {drafts.length > 0 && (
-              <div className="ios-card flex flex-wrap items-center justify-between gap-2 bg-[var(--ios-amber-bg)] px-3.5 py-2.5">
-                <span className="text-xs font-bold text-[var(--ios-amber)] sm:text-sm">
-                  {drafts.length} અધૂરું બિલ (Drafts) સેવ છે
+              <div className="flex items-center justify-between gap-2 rounded-xl bg-[var(--ios-amber-bg)] px-3 py-1.5">
+                <span className="truncate text-xs font-bold text-[var(--ios-amber)]">
+                  📝 {drafts.length} અધૂરું બિલ (Drafts) સેવ છે
                 </span>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => { triggerHaptic(10); setTab('drafts'); }}
-                    className="rounded-full bg-[var(--ios-amber)] px-3 py-1 text-xs font-bold text-white"
-                  >
-                    ડ્રાફ્ટ્સ જુઓ
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => { triggerHaptic(10); setTab('drafts'); }}
+                  className="shrink-0 rounded-full bg-[var(--ios-amber)] px-2.5 py-0.5 text-[11px] font-bold text-white"
+                >
+                  જુઓ
+                </button>
               </div>
             )}
 
@@ -475,20 +451,34 @@ export const App: React.FC = () => {
               </div>
               <div className="ios-card p-3">
                 <div className="flex items-center justify-between">
-                  <p className="text-[11px] font-semibold text-[var(--ios-label-2)]">નફો / ખોટ</p>
+                  <p className="text-[11px] font-semibold text-[var(--ios-label-2)]">
+                    {summary.margin >= 0 ? 'અંદાજિત નફો' : 'ખોટ (Loss)'}
+                  </p>
                   <span className={`rounded-lg p-1 ${summary.margin >= 0 ? 'bg-[var(--ios-green-bg)] text-[var(--ios-green)]' : 'bg-[var(--ios-red-bg)] text-[var(--ios-red)]'}`}><TrendingUp className="h-3.5 w-3.5" /></span>
                 </div>
                 <p className={`mt-1 text-lg font-bold tabular-nums ${summary.margin >= 0 ? 'text-[var(--ios-green)]' : 'text-[var(--ios-red)]'}`}>
                   {mask(`${summary.margin >= 0 ? '+' : ''}${formatRupee(summary.margin)}`)}
                 </p>
               </div>
-              <div className="ios-card p-3">
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic(12);
+                  setUdharOnly((v) => !v);
+                  setTimeout(() => {
+                    document.getElementById('bills-list-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  }, 40);
+                }}
+                className={`ios-card p-3 text-left transition ${udharOnly ? 'ring-2 ring-[var(--ios-red)] bg-[var(--ios-red-bg)]/30' : ''}`}
+              >
                 <div className="flex items-center justify-between">
-                  <p className="text-[11px] font-semibold text-[var(--ios-label-2)]">બાકી ઉધાર</p>
+                  <p className="text-[11px] font-semibold text-[var(--ios-label-2)]">
+                    બાકી ઉધાર {udharOnly ? '(ફિલ્ટર ચાલુ)' : ''}
+                  </p>
                   <span className="rounded-lg bg-[var(--ios-red-bg)] p-1 text-[var(--ios-red)]"><Wallet className="h-3.5 w-3.5" /></span>
                 </div>
                 <p className="mt-1 text-lg font-bold tabular-nums text-[var(--ios-red)]">{mask(formatRupee(summary.due))}</p>
-              </div>
+              </button>
             </section>
           </>
         )}
@@ -518,7 +508,7 @@ export const App: React.FC = () => {
 
         {/* TAB: ALL BILLS */}
         {tab === 'bills' && (
-          <section className="space-y-3">
+          <section id="bills-list-section" className="space-y-3">
             <div className="flex flex-wrap items-center gap-2">
               <div className="flex min-w-[200px] flex-1 items-center gap-2 rounded-2xl border border-[var(--ios-separator)] bg-[var(--ios-surface)] px-3 py-2">
                 <Search className="h-4 w-4 text-[var(--ios-label-2)]" />
@@ -530,8 +520,17 @@ export const App: React.FC = () => {
                 <option value="week">છેલ્લા 7 દિવસ</option>
                 <option value="month">આ મહિનો</option>
               </select>
-              <button type="button" onClick={() => setAllDateExpand(true)} className="rounded-xl bg-[var(--ios-fill)] px-2.5 py-2 text-xs font-semibold">બધા ખોલો</button>
-              <button type="button" onClick={() => setAllDateExpand(false)} className="rounded-xl bg-[var(--ios-fill)] px-2.5 py-2 text-xs font-semibold">બધા બંધ</button>
+              <button
+                type="button"
+                onClick={toggleAllDateExpand}
+                className={`key-press-fx rounded-xl px-3 py-2 text-xs font-bold transition ${
+                  allExpanded
+                    ? 'bg-[var(--ios-blue)] text-white'
+                    : 'bg-[var(--ios-fill)] text-[var(--ios-label)]'
+                }`}
+              >
+                {allExpanded ? 'બધા બંધ' : 'બધા ખોલો'}
+              </button>
             </div>
 
             {dateGroups.length === 0 ? (
@@ -569,19 +568,24 @@ export const App: React.FC = () => {
                           const bPct = calcMarginPct(b.totalBuying, b.totalSelling);
                           return (
                             <div key={b.id} className="p-3">
-                              <div onClick={() => setExpandedBills((p) => ({ ...p, [b.id]: !isOpen }))} className="flex cursor-pointer flex-wrap items-center justify-between gap-2">
-                                <div className="min-w-0">
-                                  <div className="flex flex-wrap items-center gap-1.5">
-                                    <span className="font-bold text-[var(--ios-label)]">{b.dealerName}</span>
+                              <div onClick={() => setExpandedBills((p) => ({ ...p, [b.id]: !isOpen }))} className="cursor-pointer space-y-1.5">
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                                    <span className="truncate font-bold text-[var(--ios-label)]">{b.dealerName}</span>
                                     {b.billNumber && <span className="rounded-md bg-[var(--ios-fill)] px-1.5 py-0.5 text-[11px] font-semibold text-[var(--ios-label-2)]">#{b.billNumber}</span>}
                                     <span className={`rounded-md px-1.5 py-0.5 text-[11px] font-bold ${b.paymentMode === 'Udhar' ? 'bg-[var(--ios-red-bg)] text-[var(--ios-red)]' : 'bg-[var(--ios-fill)] text-[var(--ios-label-2)]'}`}>
                                       {b.paymentMode === 'Cash' ? 'રોકડ' : b.paymentMode === 'UPI' ? 'UPI' : `ઉધાર${b.dueAmount > 0 ? ` (${formatRupee(b.dueAmount)})` : ''}`}
                                     </span>
                                     {b.totalMargin < 0 && <span className="rounded-md bg-[var(--ios-red-bg)] px-1.5 py-0.5 text-[11px] font-bold text-[var(--ios-red)]">ખોટ</span>}
                                   </div>
+                                  <div className="flex shrink-0 items-center gap-1" onClick={(e) => e.stopPropagation()}>
+                                    <button type="button" onClick={() => shareBillWhatsApp(b)} className="rounded-full bg-[var(--ios-green-bg)] p-1.5 text-[var(--ios-green)]" aria-label="WhatsApp"><MessageCircle className="h-3.5 w-3.5" /></button>
+                                    <button type="button" onClick={() => { triggerHaptic(12); setEditingBill(b); setResumeDraft(null); setBillSheetOpen(true); }} className="rounded-full bg-[var(--ios-fill)] p-1.5 text-[var(--ios-label)]" aria-label="સુધારો"><Pencil className="h-3.5 w-3.5" /></button>
+                                    <button type="button" onClick={async () => { if (confirm('આ બિલ Trash માં મોકલવું છે?')) { await moveBillToTrash(b); showToast('બિલ Trash માં મોકલ્યું'); } }} className="rounded-full bg-[var(--ios-red-bg)] p-1.5 text-[var(--ios-red)]" aria-label="કાઢી નાખો"><Trash2 className="h-3.5 w-3.5" /></button>
+                                  </div>
                                 </div>
 
-                                <div className="flex flex-wrap items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                                <div className="flex flex-wrap items-center gap-1.5">
                                   <span className="rounded-lg bg-[var(--ios-amber-bg)] px-2 py-0.5 text-xs font-bold tabular-nums text-[var(--ios-amber)]">
                                     ખ {mask(formatRupee(b.totalBuying))} {!hideTotals && b.totalBuying > 0 ? `(${bPct}%)` : ''}
                                   </span>
@@ -589,9 +593,6 @@ export const App: React.FC = () => {
                                   <span className={`rounded-lg px-2 py-0.5 text-xs font-bold tabular-nums ${b.totalMargin >= 0 ? 'bg-[var(--ios-green-bg)] text-[var(--ios-green)]' : 'bg-[var(--ios-red-bg)] text-[var(--ios-red)]'}`}>
                                     {mask(`${b.totalMargin >= 0 ? '+' : ''}${formatRupee(b.totalMargin)}`)}
                                   </span>
-                                  <button type="button" onClick={() => shareBillWhatsApp(b)} className="rounded-full bg-[var(--ios-green-bg)] p-1.5 text-[var(--ios-green)]" aria-label="WhatsApp"><MessageCircle className="h-3.5 w-3.5" /></button>
-                                  <button type="button" onClick={() => { triggerHaptic(12); setEditingBill(b); setResumeDraft(null); setBillSheetOpen(true); }} className="rounded-full bg-[var(--ios-fill)] p-1.5 text-[var(--ios-label)]" aria-label="સુધારો"><Pencil className="h-3.5 w-3.5" /></button>
-                                  <button type="button" onClick={async () => { if (confirm('આ બિલ Trash માં મોકલવું છે?')) { await moveBillToTrash(b); showToast('બિલ Trash માં મોકલ્યું'); } }} className="rounded-full bg-[var(--ios-red-bg)] p-1.5 text-[var(--ios-red)]" aria-label="કાઢી નાખો"><Trash2 className="h-3.5 w-3.5" /></button>
                                 </div>
                               </div>
 
@@ -651,6 +652,64 @@ export const App: React.FC = () => {
         {/* TAB: DEALERS */}
         {tab === 'dealers' && (
           <section className="space-y-3">
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const clean = newDealerName.trim();
+                if (!clean) {
+                  showError('વેપારીનું નામ લખો!');
+                  return;
+                }
+                const key = normalizePartyKey(clean);
+                const obj: Dealer = {
+                  id: `dealer_${Date.now()}`,
+                  key,
+                  name: clean,
+                  phone: newDealerPhone.replace(/[^0-9]/g, ''),
+                  notes: newDealerNotes.trim(),
+                  createdAt: new Date().toISOString(),
+                };
+                await db.dealers.put(obj);
+                setHiddenDealers((prev) => {
+                  const next = prev.filter((k) => k !== key);
+                  localStorage.setItem('cv4_hidden_dealers', JSON.stringify(next));
+                  return next;
+                });
+                setNewDealerName('');
+                setNewDealerPhone('');
+                setNewDealerNotes('');
+                triggerHaptic(14);
+                showToast(`વેપારી ઉમેરાયા: ${clean}`);
+              }}
+              className="ios-card grid grid-cols-2 gap-2 p-3 sm:grid-cols-4"
+            >
+              <input
+                type="text"
+                required
+                value={newDealerName}
+                onChange={(e) => setNewDealerName(e.target.value)}
+                placeholder="નવો વેપારી નામ *"
+                className="col-span-2 rounded-xl bg-[var(--ios-fill)] px-3 py-2 text-sm focus:outline-none sm:col-span-1"
+              />
+              <input
+                type="tel"
+                inputMode="tel"
+                value={newDealerPhone}
+                onChange={(e) => setNewDealerPhone(e.target.value.replace(/[^0-9]/g, ''))}
+                placeholder="મોબાઈલ"
+                className="rounded-xl bg-[var(--ios-fill)] px-3 py-2 text-sm tabular-nums focus:outline-none"
+              />
+              <input
+                type="text"
+                value={newDealerNotes}
+                onChange={(e) => setNewDealerNotes(e.target.value)}
+                placeholder="નોંધ (વૈકલ્પિક)"
+                className="rounded-xl bg-[var(--ios-fill)] px-3 py-2 text-sm focus:outline-none"
+              />
+              <button type="submit" className="key-press-fx col-span-2 inline-flex items-center justify-center gap-1 rounded-xl bg-[var(--ios-blue)] py-2 text-sm font-bold text-white sm:col-span-1">
+                <Plus className="h-4 w-4" /> ઉમેરો
+              </button>
+            </form>
             <div className="flex items-center gap-2 rounded-2xl border border-[var(--ios-separator)] bg-[var(--ios-surface)] px-3 py-2">
               <Search className="h-4 w-4 text-[var(--ios-label-2)]" />
               <input type="search" value={dealerSearch} onChange={(e) => setDealerSearch(e.target.value)} placeholder="વેપારી નામ કે મોબાઈલ શોધો..." className="w-full bg-transparent text-sm focus:outline-none" />
@@ -674,7 +733,13 @@ export const App: React.FC = () => {
                         onClick={async () => {
                           if (confirm(`"${d.name}" વેપારી કાઢી નાખવા છે?`)) {
                             if (!d.id.startsWith('temp_')) await db.dealers.delete(d.id);
+                            setHiddenDealers((prev) => {
+                              const next = prev.includes(d.key) ? prev : [...prev, d.key];
+                              localStorage.setItem('cv4_hidden_dealers', JSON.stringify(next));
+                              return next;
+                            });
                             if (selectedDealerKey === d.key) setSelectedDealerKey(null);
+                            triggerHaptic(12);
                             showToast('વેપારી હટાવ્યા');
                           }
                         }}
@@ -688,7 +753,7 @@ export const App: React.FC = () => {
                   <div className="grid grid-cols-3 gap-2 text-center text-xs tabular-nums">
                     <div className="rounded-xl bg-[var(--ios-amber-bg)] py-1.5"><p className="text-[10px] text-[var(--ios-amber)]">ખરીદી</p><p className="font-bold text-[var(--ios-amber)]">{mask(formatRupee(d.buy))}</p></div>
                     <div className="rounded-xl bg-[var(--ios-blue-bg)] py-1.5"><p className="text-[10px] text-[var(--ios-blue)]">વેચાણ</p><p className="font-bold text-[var(--ios-blue)]">{mask(formatRupee(d.sell))}</p></div>
-                    <div className={`rounded-xl py-1.5 ${d.margin >= 0 ? 'bg-[var(--ios-green-bg)]' : 'bg-[var(--ios-red-bg)]'}`}><p className={`text-[10px] ${d.margin >= 0 ? 'text-[var(--ios-green)]' : 'text-[var(--ios-red)]'}`}>નફો</p><p className={`font-bold ${d.margin >= 0 ? 'text-[var(--ios-green)]' : 'text-[var(--ios-red)]'}`}>{mask(`${d.margin >= 0 ? '+' : ''}${formatRupee(d.margin)}`)}</p></div>
+                    <div className={`rounded-xl py-1.5 ${d.margin >= 0 ? 'bg-[var(--ios-green-bg)]' : 'bg-[var(--ios-red-bg)]'}`}><p className={`text-[10px] ${d.margin >= 0 ? 'text-[var(--ios-green)]' : 'text-[var(--ios-red)]'}`}>{d.margin >= 0 ? 'નફો' : 'ખોટ'}</p><p className={`font-bold ${d.margin >= 0 ? 'text-[var(--ios-green)]' : 'text-[var(--ios-red)]'}`}>{mask(`${d.margin >= 0 ? '+' : ''}${formatRupee(d.margin)}`)}</p></div>
                   </div>
                   {d.due > 0 && <p className="rounded-lg bg-[var(--ios-red-bg)] px-2.5 py-1 text-xs font-bold tabular-nums text-[var(--ios-red)]">બાકી ઉધાર: {mask(formatRupee(d.due))}</p>}
                   <p className="text-right text-[11px] font-semibold text-[var(--ios-blue)]">બિલ જોવા ક્લિક કરો →</p>
@@ -714,15 +779,46 @@ export const App: React.FC = () => {
 
         {tab === 'master' && (
           <section className="space-y-3">
-            <form onSubmit={handleSaveMaster} className="ios-card grid grid-cols-2 gap-2 p-3 sm:grid-cols-6">
-              <input type="text" required value={mName} onChange={(e) => setMName(e.target.value)} placeholder="વસ્તુનું નામ *" className="col-span-2 rounded-xl bg-[var(--ios-fill)] px-3 py-2 text-sm focus:outline-none sm:col-span-2" />
-              <select value={mUnit} onChange={(e) => setMUnit(e.target.value as MasterItem['baseUnit'])} className="rounded-xl bg-[var(--ios-fill)] px-2.5 py-2 text-sm">
-                <option value="kg">kg</option><option value="L">L</option><option value="pcs">pcs</option><option value="pack">pack</option>
-              </select>
-              <input type="text" inputMode="decimal" value={mBuy} onChange={(e) => setMBuy(sanitizeDecimal(e.target.value))} placeholder="ખરીદ ₹" className="rounded-xl bg-[var(--ios-fill)] px-3 py-2 text-sm tabular-nums focus:outline-none" />
-              <input type="text" inputMode="decimal" value={mSell} onChange={(e) => setMSell(sanitizeDecimal(e.target.value))} placeholder="વેચાણ ₹" className="rounded-xl bg-[var(--ios-fill)] px-3 py-2 text-sm tabular-nums focus:outline-none" />
-              <input type="text" inputMode="decimal" value={mStock} onChange={(e) => setMStock(sanitizeDecimal(e.target.value))} placeholder="સ્ટોક" className="rounded-xl bg-[var(--ios-fill)] px-3 py-2 text-sm tabular-nums focus:outline-none" />
-              <button type="submit" className="col-span-2 rounded-xl bg-[var(--ios-blue)] py-2 text-sm font-bold text-white sm:col-span-6">
+            <form id="master-edit-form" onSubmit={handleSaveMaster} className="ios-card scroll-mt-20 space-y-2.5 p-3.5">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-bold text-[var(--ios-label)]">
+                  {editingMasterId ? '✏️ વસ્તુ સુધારો' : '📦 નવી વસ્તુ ઉમેરો (Vastu Master)'}
+                </h2>
+                {editingMasterId && (
+                  <button
+                    type="button"
+                    onClick={() => { setEditingMasterId(null); setMName(''); setMBuy(''); setMSell(''); setMStock(''); }}
+                    className="rounded-full bg-[var(--ios-fill)] px-2.5 py-1 text-[11px] font-bold text-[var(--ios-label-2)]"
+                  >
+                    રદ કરો
+                  </button>
+                )}
+              </div>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-6">
+                <label className="col-span-2 space-y-0.5 sm:col-span-2">
+                  <span className="text-[10px] font-semibold text-[var(--ios-label-2)]">વસ્તુનું નામ *</span>
+                  <input type="text" required value={mName} onChange={(e) => setMName(e.target.value)} placeholder="દા.ત. મગ / ખાંડ" className="w-full rounded-xl bg-[var(--ios-fill)] px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--ios-blue)]/40" />
+                </label>
+                <label className="space-y-0.5">
+                  <span className="text-[10px] font-semibold text-[var(--ios-label-2)]">યુનિટ</span>
+                  <select value={mUnit} onChange={(e) => setMUnit(e.target.value as MasterItem['baseUnit'])} className="w-full rounded-xl bg-[var(--ios-fill)] px-2.5 py-2 text-sm">
+                    <option value="kg">kg</option><option value="L">L</option><option value="pcs">pcs</option><option value="pack">pack</option>
+                  </select>
+                </label>
+                <label className="space-y-0.5">
+                  <span className="text-[10px] font-semibold text-[var(--ios-amber)]">ખરીદ ₹</span>
+                  <input type="text" inputMode="decimal" value={mBuy} onChange={(e) => setMBuy(sanitizeDecimal(e.target.value))} placeholder="0" className="w-full rounded-xl bg-[var(--ios-amber-bg)]/50 px-3 py-2 text-sm font-bold tabular-nums text-[var(--ios-amber)] focus:outline-none" />
+                </label>
+                <label className="space-y-0.5">
+                  <span className="text-[10px] font-semibold text-[var(--ios-blue)]">વેચાણ ₹</span>
+                  <input type="text" inputMode="decimal" value={mSell} onChange={(e) => setMSell(sanitizeDecimal(e.target.value))} placeholder="0" className="w-full rounded-xl bg-[var(--ios-blue-bg)]/50 px-3 py-2 text-sm font-bold tabular-nums text-[var(--ios-blue)] focus:outline-none" />
+                </label>
+                <label className="space-y-0.5">
+                  <span className="text-[10px] font-semibold text-[var(--ios-label-2)]">સ્ટોક</span>
+                  <input type="text" inputMode="decimal" value={mStock} onChange={(e) => setMStock(sanitizeDecimal(e.target.value))} placeholder="0" className="w-full rounded-xl bg-[var(--ios-fill)] px-3 py-2 text-sm tabular-nums focus:outline-none" />
+                </label>
+              </div>
+              <button type="submit" className="key-press-fx w-full rounded-xl bg-[var(--ios-blue)] py-2.5 text-sm font-bold text-white">
                 {editingMasterId ? 'વસ્તુ અપડેટ કરો' : '+ વસ્તુ માસ્ટરમાં ઉમેરો'}
               </button>
             </form>
@@ -732,15 +828,15 @@ export const App: React.FC = () => {
             </div>
             <div className="ios-card divide-y divide-[var(--ios-separator)]">
               {filteredMaster.map((it) => (
-                <div key={it.id} className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5">
-                  <div>
-                    <p className="font-bold text-[var(--ios-label)]">{it.name}</p>
-                    <p className={`text-xs tabular-nums ${it.stockQty <= it.lowStockThreshold ? 'font-bold text-[var(--ios-red)]' : 'text-[var(--ios-label-2)]'}`}>સ્ટોક: {it.stockQty} {it.baseUnit}</p>
+                <div key={it.id} className="flex items-center justify-between gap-2 px-3 py-2.5">
+                  <div className="min-w-0">
+                    <p className="truncate font-bold text-[var(--ios-label)]">{it.name}</p>
+                    <p className={`text-[11px] tabular-nums ${it.stockQty <= it.lowStockThreshold ? 'font-bold text-[var(--ios-red)]' : 'text-[var(--ios-label-2)]'}`}>સ્ટોક: {it.stockQty} {it.baseUnit}</p>
                   </div>
-                  <div className="flex items-center gap-1.5 text-xs font-bold tabular-nums">
-                    <span className="rounded-lg bg-[var(--ios-amber-bg)] px-2 py-1 text-[var(--ios-amber)]">ખ {formatRupee(it.buyRate)}</span>
-                    <span className="rounded-lg bg-[var(--ios-blue-bg)] px-2 py-1 text-[var(--ios-blue)]">વ {formatRupee(it.sellRate)}/{it.baseUnit}</span>
-                    <button type="button" onClick={() => { setEditingMasterId(it.id); setMName(it.name); setMUnit(it.baseUnit); setMBuy(String(it.buyRate)); setMSell(String(it.sellRate)); setMStock(String(it.stockQty)); }} className="rounded-full bg-[var(--ios-fill)] p-1.5 text-[var(--ios-label)]" aria-label="સુધારો"><Pencil className="h-3.5 w-3.5" /></button>
+                  <div className="flex shrink-0 items-center gap-1 text-[11px] font-bold tabular-nums">
+                    <span className="rounded-lg bg-[var(--ios-amber-bg)] px-1.5 py-1 text-[var(--ios-amber)]">ખ {formatRupee(it.buyRate)}</span>
+                    <span className="rounded-lg bg-[var(--ios-blue-bg)] px-1.5 py-1 text-[var(--ios-blue)]">વ {formatRupee(it.sellRate)}/{it.baseUnit}</span>
+                    <button type="button" onClick={() => { setEditingMasterId(it.id); setMName(it.name); setMUnit(it.baseUnit); setMBuy(String(it.buyRate)); setMSell(String(it.sellRate)); setMStock(String(it.stockQty)); triggerHaptic(10); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="rounded-full bg-[var(--ios-fill)] p-1.5 text-[var(--ios-label)]" aria-label="સુધારો"><Pencil className="h-3.5 w-3.5" /></button>
                     <button type="button" onClick={async () => { if (confirm(`"${it.name}" કાઢી નાખવી છે?`)) { await db.masterItems.delete(it.id); showToast('વસ્તુ હટાવી'); } }} className="rounded-full bg-[var(--ios-red-bg)] p-1.5 text-[var(--ios-red)]" aria-label="કાઢી નાખો"><Trash2 className="h-3.5 w-3.5" /></button>
                   </div>
                 </div>
@@ -750,13 +846,13 @@ export const App: React.FC = () => {
         )}
       </main>
 
-      {/* Mobile Bottom Tab Bar (5 essential tabs; extras in વધુ menu) */}
+      {/* Mobile Bottom Tab Bar: 1. બિલ, 2. માસ્ટર, 3. વેપારી, 4. દૂધ/છાશ, 5. વધુ (Drafts, Customers, Report) */}
       <nav className="ios-glass fixed bottom-0 left-0 right-0 z-40 grid grid-cols-5 border-t border-[var(--ios-separator)] pb-[env(safe-area-inset-bottom)] md:hidden">
         {([
           ['bills', 'બિલ', ReceiptText],
-          ['drafts', drafts.length ? `ડ્રાફ્ટ(${drafts.length})` : 'ડ્રાફ્ટ', FileEdit],
-          ['dealers', 'વેપારી', Store],
           ['master', 'માસ્ટર', Package],
+          ['dealers', 'વેપારી', Store],
+          ['dairy', 'દૂધ/છાશ', Milk],
         ] as [TabKey, string, React.FC<{ className?: string }>][]).map(([k, label, Icon]) => (
           <button
             key={k}
@@ -772,19 +868,19 @@ export const App: React.FC = () => {
           type="button"
           onClick={() => {
             triggerHaptic(8);
-            const order: TabKey[] = ['customers', 'dairy', 'report'];
+            const order: TabKey[] = ['drafts', 'customers', 'report'];
             const idx = order.indexOf(tab);
             setTab(order[(idx + 1) % order.length]);
           }}
           className={`key-press-fx flex flex-col items-center gap-0.5 py-2 text-[10px] font-bold ${
-            tab === 'customers' || tab === 'dairy' || tab === 'report'
+            tab === 'drafts' || tab === 'customers' || tab === 'report'
               ? 'text-[var(--ios-blue)]'
               : 'text-[var(--ios-label-2)]'
           }`}
         >
           <BarChart3 className="h-4 w-4" />
           <span className="truncate">
-            {tab === 'customers' ? 'ગ્રાહક' : tab === 'dairy' ? 'દૂધ/ખર્ચ' : tab === 'report' ? 'રિપોર્ટ' : 'વધુ'}
+            {tab === 'drafts' ? `ડ્રાફ્ટ(${drafts.length})` : tab === 'customers' ? 'ગ્રાહક' : tab === 'report' ? 'રિપોર્ટ' : 'વધુ'}
           </span>
         </button>
       </nav>
@@ -807,7 +903,7 @@ export const App: React.FC = () => {
               <div className="grid grid-cols-3 gap-2 border-b border-[var(--ios-separator)] p-3 text-center text-xs tabular-nums">
                 <div className="rounded-xl bg-[var(--ios-amber-bg)] py-1.5"><p className="text-[10px] text-[var(--ios-amber)]">કુલ ખરીદી</p><p className="font-bold text-[var(--ios-amber)]">{formatRupee(dealer.buy)}</p></div>
                 <div className="rounded-xl bg-[var(--ios-blue-bg)] py-1.5"><p className="text-[10px] text-[var(--ios-blue)]">કુલ વેચાણ</p><p className="font-bold text-[var(--ios-blue)]">{formatRupee(dealer.sell)}</p></div>
-                <div className={`rounded-xl py-1.5 ${dealer.margin >= 0 ? 'bg-[var(--ios-green-bg)]' : 'bg-[var(--ios-red-bg)]'}`}><p className={`text-[10px] ${dealer.margin >= 0 ? 'text-[var(--ios-green)]' : 'text-[var(--ios-red)]'}`}>નફો</p><p className={`font-bold ${dealer.margin >= 0 ? 'text-[var(--ios-green)]' : 'text-[var(--ios-red)]'}`}>{dealer.margin >= 0 ? '+' : ''}{formatRupee(dealer.margin)}</p></div>
+                <div className={`rounded-xl py-1.5 ${dealer.margin >= 0 ? 'bg-[var(--ios-green-bg)]' : 'bg-[var(--ios-red-bg)]'}`}><p className={`text-[10px] ${dealer.margin >= 0 ? 'text-[var(--ios-green)]' : 'text-[var(--ios-red)]'}`}>{dealer.margin >= 0 ? 'નફો' : 'ખોટ'}</p><p className={`font-bold ${dealer.margin >= 0 ? 'text-[var(--ios-green)]' : 'text-[var(--ios-red)]'}`}>{dealer.margin >= 0 ? '+' : ''}{formatRupee(dealer.margin)}</p></div>
               </div>
               <div className="flex-1 space-y-2 overflow-y-auto p-3">
                 {dealerBills.length === 0 ? (
@@ -932,6 +1028,7 @@ export const App: React.FC = () => {
       {/* Bill Entry / Edit Sheet */}
       <BillSheet
         open={billSheetOpen}
+        cv2Mode={cv2Mode}
         editingBill={editingBill}
         initialDraft={resumeDraft}
         masterItems={masterItems}

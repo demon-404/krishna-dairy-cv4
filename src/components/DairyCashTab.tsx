@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Home, Plus, Store, Trash2, User } from 'lucide-react';
+import { Home, Pencil, Plus, Store, Trash2, User } from 'lucide-react';
 import { db, todayISO } from '../db';
 import type { DudhEntry, GharPerson, KharchCategory, KharchEntry, VakarEntry } from '../types';
 import { formatGujDate, formatRupee, parseStrictNumber, round2, sanitizeDecimal } from '../utils/gujarati';
@@ -13,7 +13,24 @@ interface Props {
   onError: (msg: string) => void;
 }
 
-type KharchFilter = 'all' | 'dukan' | 'ghar' | 'રાજનીશ' | 'ચંદ્રેશ';
+type KharchFilter = 'all' | 'dukan' | 'ghar' | 'રજનીશ' | 'ચંદ્રેશ';
+
+interface CrateCol {
+  id: string;
+  label: string;
+  crateSize: 24 | 48;
+  rate: number;
+  buyRate: number;
+  morningCrates: string;
+  eveningCrates: string;
+}
+
+const DEFAULT_CRATE_COLS: CrateCol[] = [
+  { id: 'c1', label: 'દૂધ 500ml', crateSize: 24, rate: 30, buyRate: 27, morningCrates: '5', eveningCrates: '3' },
+  { id: 'c2', label: 'દૂધ આખું', crateSize: 24, rate: 38, buyRate: 34, morningCrates: '1', eveningCrates: '2' },
+  { id: 'c3', label: 'છાશ નાની', crateSize: 24, rate: 30, buyRate: 26, morningCrates: '1', eveningCrates: '3' },
+  { id: 'c4', label: 'છાશ મોટી', crateSize: 24, rate: 17, buyRate: 14, morningCrates: '1', eveningCrates: '0.5' },
+];
 
 export const DairyCashTab: React.FC<Props> = ({
   dudhEntries,
@@ -24,12 +41,97 @@ export const DairyCashTab: React.FC<Props> = ({
 }) => {
   const [sub, setSub] = useState<'dudh' | 'vakar' | 'kharch'>('dudh');
 
+  // Editable Crate & Shift Calculator state
+  const [crateCols, setCrateCols] = useState<CrateCol[]>(() => {
+    try {
+      const saved = localStorage.getItem('cv4_dudh_crates');
+      if (!saved) return DEFAULT_CRATE_COLS;
+      const parsed = JSON.parse(saved) as Partial<CrateCol>[];
+      return DEFAULT_CRATE_COLS.map((def, i) => ({
+        ...def,
+        ...(parsed[i] ?? {}),
+        morningCrates: parsed[i]?.morningCrates ?? def.morningCrates,
+        eveningCrates: parsed[i]?.eveningCrates ?? def.eveningCrates,
+        crateSize: parsed[i]?.crateSize === 48 ? 48 : 24,
+      }));
+    } catch {
+      return DEFAULT_CRATE_COLS;
+    }
+  });
+  const [crateAdj, setCrateAdj] = useState<string>(() => localStorage.getItem('cv4_dudh_adj') ?? '0');
+
+  const addCrateCol = () => {
+    triggerHaptic(10);
+    setCrateCols((prev) => {
+      const next: CrateCol[] = [
+        ...prev,
+        {
+          id: `c_${Date.now()}`,
+          label: `વસ્તુ ${prev.length + 1}`,
+          crateSize: 24,
+          rate: 0,
+          buyRate: 0,
+          morningCrates: '0',
+          eveningCrates: '0',
+        },
+      ];
+      localStorage.setItem('cv4_dudh_crates', JSON.stringify(next));
+      return next;
+    });
+  };
+
+  const removeCrateCol = (id: string) => {
+    triggerHaptic(10);
+    setCrateCols((prev) => {
+      if (prev.length <= 1) return prev;
+      const next = prev.filter((c) => c.id !== id);
+      localStorage.setItem('cv4_dudh_crates', JSON.stringify(next));
+      return next;
+    });
+  };
+
+  const updateCrateCol = (id: string, patch: Partial<CrateCol>) => {
+    setCrateCols((prev) => {
+      const next = prev.map((c) => (c.id === id ? { ...c, ...patch } : c));
+      localStorage.setItem('cv4_dudh_crates', JSON.stringify(next));
+      return next;
+    });
+  };
+
+  const crateTotals = useMemo(() => {
+    let morningTotal = 0;
+    let eveningTotal = 0;
+    let totalBuy = 0;
+    const colTotals = crateCols.map((c) => {
+      const size = c.crateSize || 24;
+      const fullCrate = round2((c.rate || 0) * size);
+      const fullBuyCrate = round2((c.buyRate || 0) * size);
+      const mC = parseFloat(c.morningCrates) || 0;
+      const eC = parseFloat(c.eveningCrates) || 0;
+      const totalCrates = round2(mC + eC);
+      const mAmt = round2(mC * fullCrate);
+      const eAmt = round2(eC * fullCrate);
+      const totalAmt = round2(totalCrates * fullCrate);
+      totalBuy += round2(totalCrates * fullBuyCrate);
+      morningTotal += mAmt;
+      eveningTotal += eAmt;
+      return { id: c.id, totalCrates, fullCrate, mAmt, eAmt, totalAmt };
+    });
+    const combined = round2(colTotals.reduce((s, x) => s + x.totalAmt, 0));
+    const adj = parseStrictNumber(crateAdj) ?? 0;
+    const netTotal = round2(combined - adj);
+    const netProfit = round2(netTotal - totalBuy);
+    const profitPct = totalBuy > 0 ? round2((netProfit / totalBuy) * 100) : 0;
+    return { colTotals, morningTotal: round2(morningTotal), eveningTotal: round2(eveningTotal), combined, adj, netTotal, totalBuy: round2(totalBuy), netProfit, profitPct };
+  }, [crateCols, crateAdj]);
+
   // Milk state
   const [dDate, setDDate] = useState(todayISO());
   const [dShift, setDShift] = useState<'સવાર' | 'સાંજ'>('સવાર');
   const [dItem, setDItem] = useState('દૂધ - આખું');
   const [dLiters, setDLiters] = useState('');
   const [dRate, setDRate] = useState('64');
+  const [editingDudhId, setEditingDudhId] = useState<string | null>(null);
 
   // Vakar state
   const [vDate, setVDate] = useState(todayISO());
@@ -38,10 +140,10 @@ export const DairyCashTab: React.FC<Props> = ({
   const [vLabel, setVLabel] = useState('');
   const [vAmt, setVAmt] = useState('');
 
-  // Expense state (with દુકાન / ઘર -> રાજનીશ / ચંદ્રેશ)
+  // Expense state (with દુકાન / ઘર -> રજનીશ / ચંદ્રેશ)
   const [kDate, setKDate] = useState(todayISO());
   const [kCategory, setKCategory] = useState<KharchCategory>('dukan');
-  const [kPerson, setKPerson] = useState<GharPerson>('રાજનીશ');
+  const [kPerson, setKPerson] = useState<GharPerson>('રજનીશ');
   const [kLabel, setKLabel] = useState('');
   const [kAmt, setKAmt] = useState('');
   const [kFilter, setKFilter] = useState<KharchFilter>('all');
@@ -67,7 +169,7 @@ export const DairyCashTab: React.FC<Props> = ({
       total += e.amount;
       if (e.category === 'ghar') {
         ghar += e.amount;
-        if (e.person === 'રાજનીશ') rajnish += e.amount;
+        if (e.person === 'રજનીશ') rajnish += e.amount;
         else if (e.person === 'ચંદ્રેશ') chandresh += e.amount;
       } else {
         dukan += e.amount;
@@ -100,8 +202,8 @@ export const DairyCashTab: React.FC<Props> = ({
       onError('દૂધનું લિટર 0 કરતાં વધુ નાખો!');
       return;
     }
-    await db.dudhEntries.add({
-      id: `dudh_${Date.now()}`,
+    await db.dudhEntries.put({
+      id: editingDudhId ?? `dudh_${Date.now()}`,
       date: dDate,
       shift: dShift,
       item: dItem.trim() || 'દૂધ',
@@ -110,8 +212,9 @@ export const DairyCashTab: React.FC<Props> = ({
       amount: round2(l * r),
     });
     setDLiters('');
+    setEditingDudhId(null);
     triggerHaptic(16);
-    onToast('દૂધ એન્ટ્રી સેવ થઈ!');
+    onToast(editingDudhId ? 'દૂધ એન્ટ્રી અપડેટ થઈ!' : 'દૂધ એન્ટ્રી સેવ થઈ!');
   };
 
   const addVakar = async (e: React.FormEvent) => {
@@ -196,6 +299,160 @@ export const DairyCashTab: React.FC<Props> = ({
 
       {sub === 'dudh' && (
         <div className="space-y-3">
+          {/* Editable Crate & Shift Calculator (Small=24, Large=48, Morning/Evening) */}
+          <div className="ios-card space-y-2.5 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-xs font-bold text-[var(--ios-label)] sm:text-sm">કેરેટ &amp; શિફ્ટ હિસાબ ({crateCols.length} વસ્તુ)</h3>
+                <p className="text-[10px] text-[var(--ios-label-2)]">24/48 કેરેટ • સવાર + સાંજ</p>
+              </div>
+              <div className="flex items-center gap-1.5 text-[11px] font-bold tabular-nums">
+                <span className="rounded-lg bg-[var(--ios-blue-bg)] px-2 py-1 text-[var(--ios-blue)]">સ: {formatRupee(crateTotals.morningTotal)}</span>
+                <span className="rounded-lg bg-[var(--ios-amber-bg)] px-2 py-1 text-[var(--ios-amber)]">સાં: {formatRupee(crateTotals.eveningTotal)}</span>
+                <button
+                  type="button"
+                  onClick={addCrateCol}
+                  className="key-press-fx inline-flex items-center gap-0.5 rounded-full bg-[var(--ios-green-bg)] px-2.5 py-1 text-[11px] font-bold text-[var(--ios-green)]"
+                >
+                  <Plus className="h-3 w-3" /> વસ્તુ
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              {crateCols.map((c, idx) => {
+                const ct = crateTotals.colTotals[idx];
+                return (
+                  <div key={`${c.id}_${idx}`} className="rounded-xl border border-[var(--ios-separator)] bg-[var(--ios-surface-2)] p-2 space-y-1.5">
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={c.label ?? ''}
+                        onChange={(e) => updateCrateCol(c.id, { label: e.target.value })}
+                        placeholder="વસ્તુનું નામ"
+                        className="min-w-0 flex-1 rounded-lg bg-[var(--ios-surface)] px-2 py-1 text-xs font-bold text-[var(--ios-label)] focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => updateCrateCol(c.id, { crateSize: c.crateSize === 24 ? 48 : 24 })}
+                        className="rounded-lg bg-[var(--ios-fill)] px-1.5 py-1 text-[10px] font-bold text-[var(--ios-label)]"
+                        title="કેરેટ સાઇઝ બદલો (24 / 48)"
+                      >
+                        {c.crateSize}
+                      </button>
+                      <span className="rounded-md bg-[var(--ios-blue-bg)] px-1.5 py-1 text-[10px] font-bold tabular-nums text-[var(--ios-blue)]">
+                        {formatRupee(ct.fullCrate)}
+                      </span>
+                      {crateCols.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => removeCrateCol(c.id)}
+                          className="rounded-full bg-[var(--ios-red-bg)] p-1 text-[var(--ios-red)]"
+                          aria-label="હટાવો"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-5 gap-1 text-[10px]">
+                      <label className="flex flex-col rounded-lg bg-[var(--ios-surface)] px-1.5 py-1">
+                        <span className="text-[9px] font-bold text-[var(--ios-blue)]">વેચાણ ₹</span>
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={c.rate || ''}
+                          onChange={(e) => updateCrateCol(c.id, { rate: parseStrictNumber(sanitizeDecimal(e.target.value)) ?? 0 })}
+                          placeholder="0"
+                          className="w-full bg-transparent text-xs font-bold tabular-nums focus:outline-none"
+                        />
+                      </label>
+                      <label className="flex flex-col rounded-lg bg-[var(--ios-surface)] px-1.5 py-1">
+                        <span className="text-[9px] font-bold text-[var(--ios-amber)]">પડતર ₹</span>
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={c.buyRate || ''}
+                          onChange={(e) => updateCrateCol(c.id, { buyRate: parseStrictNumber(sanitizeDecimal(e.target.value)) ?? 0 })}
+                          placeholder="0"
+                          className="w-full bg-transparent text-xs font-bold tabular-nums focus:outline-none"
+                        />
+                      </label>
+                      <label className="flex flex-col rounded-lg bg-[var(--ios-surface)] px-1.5 py-1">
+                        <span className="text-[9px] font-bold text-[var(--ios-blue)]">સવાર</span>
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={c.morningCrates ?? ''}
+                          onChange={(e) => updateCrateCol(c.id, { morningCrates: sanitizeDecimal(e.target.value) })}
+                          placeholder="0"
+                          className="w-full bg-transparent text-xs font-bold tabular-nums focus:outline-none"
+                        />
+                      </label>
+                      <label className="flex flex-col rounded-lg bg-[var(--ios-surface)] px-1.5 py-1">
+                        <span className="text-[9px] font-bold text-[var(--ios-amber)]">સાંજ</span>
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={c.eveningCrates ?? ''}
+                          onChange={(e) => updateCrateCol(c.id, { eveningCrates: sanitizeDecimal(e.target.value) })}
+                          placeholder="0"
+                          className="w-full bg-transparent text-xs font-bold tabular-nums focus:outline-none"
+                        />
+                      </label>
+                      <div className="flex flex-col justify-center rounded-lg bg-[var(--ios-green-bg)] px-1.5 py-1 text-right tabular-nums">
+                        <span className="text-[9px] font-bold text-[var(--ios-green)]">{ct.totalCrates} કેરેટ</span>
+                        <span className="text-[11px] font-bold text-[var(--ios-green)]">{formatRupee(ct.totalAmt)}</span>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[var(--ios-fill)] px-3 py-2 text-xs font-bold tabular-nums">
+              <span>કુલ: {formatRupee(crateTotals.combined)}</span>
+              <label className="flex items-center gap-1">
+                <span className="text-[var(--ios-red)]">બાદ (−) ₹:</span>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  value={crateAdj}
+                  onChange={(e) => {
+                    const v = sanitizeDecimal(e.target.value);
+                    setCrateAdj(v);
+                    localStorage.setItem('cv4_dudh_adj', v);
+                  }}
+                  className="w-20 rounded-lg bg-[var(--ios-surface)] px-2 py-1 text-xs tabular-nums focus:outline-none"
+                />
+              </label>
+              <span className="text-sm text-[var(--ios-green)]">ચોખ્ખું: {formatRupee(crateTotals.netTotal)}</span>
+              <span className={`text-xs ${crateTotals.netProfit >= 0 ? 'text-[var(--ios-green)]' : 'text-[var(--ios-red)]'}`}>
+                {crateTotals.netProfit >= 0 ? 'નફો' : 'ખોટ'}: {formatRupee(crateTotals.netProfit)} ({crateTotals.profitPct}%)
+              </span>
+              <button
+                type="button"
+                onClick={async () => {
+                  const totalCrates = crateTotals.colTotals.reduce((s, x) => s + x.totalCrates, 0);
+                  await db.dudhEntries.add({
+                    id: `dudh_crate_${Date.now()}`,
+                    date: dDate,
+                    shift: 'સવાર',
+                    item: `કેરેટ હિસાબ (${totalCrates} કેરેટ • બાદ ₹${crateTotals.adj})`,
+                    liters: totalCrates,
+                    rate: crateTotals.netTotal,
+                    amount: crateTotals.netTotal,
+                  });
+                  triggerHaptic(16);
+                  onToast(`દૂધ કેરેટ હિસાબ સેવ થયો: ${formatRupee(crateTotals.netTotal)}`);
+                }}
+                className="rounded-xl bg-[var(--ios-blue)] px-3 py-1.5 text-xs font-bold text-white"
+              >
+                સેવ કરો
+              </button>
+            </div>
+          </div>
+
           <div className="ios-card flex items-center justify-between px-4 py-3">
             <div>
               <p className="text-xs font-semibold text-[var(--ios-label-2)]">કુલ દૂધ / છાશ</p>
@@ -213,7 +470,7 @@ export const DairyCashTab: React.FC<Props> = ({
             <input type="text" inputMode="decimal" value={dLiters} onChange={(e) => setDLiters(sanitizeDecimal(e.target.value))} placeholder="લિટર *" className="rounded-xl bg-[var(--ios-fill)] px-3 py-2 text-sm tabular-nums" />
             <input type="text" inputMode="decimal" value={dRate} onChange={(e) => setDRate(sanitizeDecimal(e.target.value))} placeholder="ભાવ ₹/L" className="rounded-xl bg-[var(--ios-fill)] px-3 py-2 text-sm tabular-nums" />
             <button type="submit" className="key-press-fx col-span-2 inline-flex items-center justify-center gap-1 rounded-xl bg-[var(--ios-blue)] py-2 text-sm font-bold text-white sm:col-span-5">
-              <Plus className="h-4 w-4" /> ઉમેરો
+              <Plus className="h-4 w-4" /> {editingDudhId ? 'અપડેટ કરો' : 'ઉમેરો'}
             </button>
           </form>
           <div className="ios-card divide-y divide-[var(--ios-separator)]">
@@ -223,8 +480,24 @@ export const DairyCashTab: React.FC<Props> = ({
                   <p className="font-semibold">{e.item} • {e.shift}</p>
                   <p className="text-xs text-[var(--ios-label-2)] tabular-nums">{formatGujDate(e.date)} • {e.liters} L × ₹{e.rate}</p>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5">
                   <strong className="tabular-nums text-[var(--ios-blue)]">{formatRupee(e.amount)}</strong>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingDudhId(e.id);
+                      setDDate(e.date);
+                      setDShift(e.shift);
+                      setDItem(e.item);
+                      setDLiters(String(e.liters));
+                      setDRate(String(e.rate));
+                      triggerHaptic(10);
+                    }}
+                    className="rounded-full bg-[var(--ios-fill)] p-1.5 text-[var(--ios-label)]"
+                    aria-label="સુધારો"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                  </button>
                   <button type="button" onClick={() => db.dudhEntries.delete(e.id)} className="rounded-full bg-[var(--ios-red-bg)] p-1.5 text-[var(--ios-red)]">
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
@@ -296,7 +569,7 @@ export const DairyCashTab: React.FC<Props> = ({
               <p className="text-sm font-bold tabular-nums text-[var(--ios-blue)]">{formatRupee(kharchSummary.ghar)}</p>
             </div>
             <div className="rounded-xl bg-[var(--ios-fill)] p-2">
-              <p className="text-[10px] font-semibold text-[var(--ios-label-2)]">રાજનીશ</p>
+              <p className="text-[10px] font-semibold text-[var(--ios-label-2)]">રજનીશ</p>
               <p className="text-sm font-bold tabular-nums text-[var(--ios-label)]">{formatRupee(kharchSummary.rajnish)}</p>
             </div>
             <div className="col-span-2 rounded-xl bg-[var(--ios-fill)] p-2 sm:col-span-1">
@@ -336,7 +609,7 @@ export const DairyCashTab: React.FC<Props> = ({
             {/* Brothers Selector (only for ઘર ખર્ચ) */}
             {kCategory === 'ghar' && (
               <div className="grid grid-cols-2 gap-2">
-                {(['રાજનીશ', 'ચંદ્રેશ'] as GharPerson[]).map((p) => (
+                {(['રજનીશ', 'ચંદ્રેશ'] as GharPerson[]).map((p) => (
                   <button
                     key={p}
                     type="button"
@@ -383,7 +656,7 @@ export const DairyCashTab: React.FC<Props> = ({
               ['all', 'બધા'],
               ['dukan', 'દુકાન'],
               ['ghar', 'ઘર (બંને)'],
-              ['રાજનીશ', 'રાજનીશ'],
+              ['રજનીશ', 'રજનીશ'],
               ['ચંદ્રેશ', 'ચંદ્રેશ'],
             ] as [KharchFilter, string][]).map(([k, label]) => (
               <button

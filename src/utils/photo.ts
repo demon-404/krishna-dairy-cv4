@@ -2,7 +2,7 @@
  * Compresses an image file or video frame to a fast, lightweight JPEG data URL
  * (max 1280px longest edge, 0.72 quality) for snappy IndexedDB storage.
  */
-export function compressImageFileToDataUrl(file: File, maxDim = 1280, quality = 0.72): Promise<string> {
+export function compressImageFileToDataUrl(file: File, maxDim = 1920, quality = 0.85): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('read_failed'));
