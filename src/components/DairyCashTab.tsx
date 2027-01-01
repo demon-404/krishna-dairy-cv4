@@ -1,11 +1,13 @@
 import React, { useMemo, useState } from 'react';
 import { Home, Pencil, Plus, Store, Trash2, User } from 'lucide-react';
 import { db, todayISO } from '../db';
-import type { DudhEntry, GharPerson, KharchCategory, KharchEntry, VakarEntry } from '../types';
+import type { Bill, DudhEntry, GharPerson, KharchCategory, KharchEntry, VakarEntry } from '../types';
 import { formatGujDate, formatRupee, parseStrictNumber, round2, sanitizeDecimal } from '../utils/gujarati';
 import { triggerErrorHaptic, triggerHaptic } from '../utils/photo';
 
 interface Props {
+  mode?: 'dudh' | 'vakar' | 'kharch';
+  bills?: Bill[];
   dudhEntries: DudhEntry[];
   vakarEntries: VakarEntry[];
   kharchEntries: KharchEntry[];
@@ -33,13 +35,17 @@ const DEFAULT_CRATE_COLS: CrateCol[] = [
 ];
 
 export const DairyCashTab: React.FC<Props> = ({
+  mode,
+  bills = [],
   dudhEntries,
   vakarEntries,
   kharchEntries,
   onToast,
   onError,
 }) => {
-  const [sub, setSub] = useState<'dudh' | 'vakar' | 'kharch'>('dudh');
+  const [sub, setSub] = useState<'dudh' | 'vakar' | 'kharch'>(mode ?? 'dudh');
+  const activeSub = mode ?? sub;
+  const [openVakarDates, setOpenVakarDates] = useState<Record<string, boolean>>({});
 
   // Editable Crate & Shift Calculator state
   const [crateCols, setCrateCols] = useState<CrateCol[]>(() => {
@@ -154,10 +160,12 @@ export const DairyCashTab: React.FC<Props> = ({
   }), [dudhEntries]);
 
   const vakarSummary = useMemo(() => {
-    const totalIn = round2(vakarEntries.filter((e) => e.type === 'in').reduce((s, e) => s + e.amount, 0));
-    const totalOut = round2(vakarEntries.filter((e) => e.type === 'out').reduce((s, e) => s + e.amount, 0));
-    return { totalIn, totalOut, net: round2(totalIn - totalOut) };
-  }, [vakarEntries]);
+    const vakro = round2(vakarEntries.filter((e) => e.type === 'in').reduce((s, e) => s + e.amount, 0));
+    const manualOut = round2(vakarEntries.filter((e) => e.type === 'out').reduce((s, e) => s + e.amount, 0));
+    const billPaid = round2(bills.reduce((s, b) => s + (b.paidAmount || 0), 0));
+    const jaavak = round2(manualOut + billPaid);
+    return { vakro, manualOut, billPaid, jaavak, gallo: round2(vakro - jaavak) };
+  }, [vakarEntries, bills]);
 
   const kharchSummary = useMemo(() => {
     let total = 0;
@@ -273,31 +281,33 @@ export const DairyCashTab: React.FC<Props> = ({
 
   return (
     <section className="space-y-3">
+      {!mode && (
       <div className="grid grid-cols-3 rounded-2xl bg-[var(--ios-fill)] p-1">
         <button
           type="button"
           onClick={() => { triggerHaptic(10); setSub('dudh'); }}
-          className={`key-press-fx rounded-xl py-2 text-xs font-bold sm:text-sm ${sub === 'dudh' ? 'bg-[var(--ios-surface)] ios-shadow' : 'text-[var(--ios-label-2)]'}`}
+          className={`key-press-fx rounded-xl py-2 text-xs font-bold sm:text-sm ${activeSub === 'dudh' ? 'bg-[var(--ios-surface)] ios-shadow' : 'text-[var(--ios-label-2)]'}`}
         >
           દૂધ / છાશ
         </button>
         <button
           type="button"
           onClick={() => { triggerHaptic(10); setSub('vakar'); }}
-          className={`key-press-fx rounded-xl py-2 text-xs font-bold sm:text-sm ${sub === 'vakar' ? 'bg-[var(--ios-surface)] ios-shadow' : 'text-[var(--ios-label-2)]'}`}
+          className={`key-press-fx rounded-xl py-2 text-xs font-bold sm:text-sm ${activeSub === 'vakar' ? 'bg-[var(--ios-surface)] ios-shadow' : 'text-[var(--ios-label-2)]'}`}
         >
           વકર / રોકડ
         </button>
         <button
           type="button"
           onClick={() => { triggerHaptic(10); setSub('kharch'); }}
-          className={`key-press-fx rounded-xl py-2 text-xs font-bold sm:text-sm ${sub === 'kharch' ? 'bg-[var(--ios-surface)] ios-shadow' : 'text-[var(--ios-label-2)]'}`}
+          className={`key-press-fx rounded-xl py-2 text-xs font-bold sm:text-sm ${activeSub === 'kharch' ? 'bg-[var(--ios-surface)] ios-shadow' : 'text-[var(--ios-label-2)]'}`}
         >
           ખર્ચ (દુકાન/ઘર)
         </button>
       </div>
+      )}
 
-      {sub === 'dudh' && (
+      {activeSub === 'dudh' && (
         <div className="space-y-3">
           {/* Editable Crate & Shift Calculator (Small=24, Large=48, Morning/Evening) */}
           <div className="ios-card space-y-2.5 p-3">
@@ -508,12 +518,12 @@ export const DairyCashTab: React.FC<Props> = ({
         </div>
       )}
 
-      {sub === 'vakar' && (
+      {activeSub === 'vakar' && (
         <div className="space-y-3">
           <div className="ios-card grid grid-cols-3 gap-2 p-3 text-center">
-            <div><p className="text-[11px] text-[var(--ios-label-2)]">આવક</p><p className="font-bold tabular-nums text-[var(--ios-green)]">{formatRupee(vakarSummary.totalIn)}</p></div>
-            <div><p className="text-[11px] text-[var(--ios-label-2)]">જાવક</p><p className="font-bold tabular-nums text-[var(--ios-red)]">{formatRupee(vakarSummary.totalOut)}</p></div>
-            <div><p className="text-[11px] text-[var(--ios-label-2)]">ચોખ્ખું</p><p className="font-bold tabular-nums text-[var(--ios-blue)]">{formatRupee(vakarSummary.net)}</p></div>
+            <div><p className="text-[11px] font-semibold text-[var(--ios-label-2)]">1. વકરો</p><p className="font-bold tabular-nums text-[var(--ios-green)]">{formatRupee(vakarSummary.vakro)}</p></div>
+            <div><p className="text-[11px] font-semibold text-[var(--ios-label-2)]">2. જાવક</p><p className="font-bold tabular-nums text-[var(--ios-red)]">{formatRupee(vakarSummary.jaavak)}</p><p className="text-[9px] text-[var(--ios-label-3)]">(બિલ: {formatRupee(vakarSummary.billPaid)})</p></div>
+            <div><p className="text-[11px] font-semibold text-[var(--ios-label-2)]">3. ગલ્લો</p><p className={`font-bold tabular-nums ${vakarSummary.gallo >= 0 ? 'text-[var(--ios-blue)]' : 'text-[var(--ios-red)]'}`}>{formatRupee(vakarSummary.gallo)}</p></div>
           </div>
           <form onSubmit={addVakar} noValidate className="ios-card grid grid-cols-2 gap-2 p-3 sm:grid-cols-5">
             <input type="date" value={vDate} onChange={(e) => setVDate(e.target.value)} className="rounded-xl bg-[var(--ios-fill)] px-3 py-2 text-sm" />
@@ -531,28 +541,66 @@ export const DairyCashTab: React.FC<Props> = ({
               + વકર ઉમેરો
             </button>
           </form>
-          <div className="ios-card divide-y divide-[var(--ios-separator)]">
-            {vakarEntries.map((e) => (
-              <div key={e.id} className="flex items-center justify-between gap-2 px-3.5 py-2.5 text-sm">
-                <div>
-                  <p className="font-semibold">{e.label} • {e.mode}</p>
-                  <p className="text-xs text-[var(--ios-label-2)]">{formatGujDate(e.date)}</p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <strong className={`tabular-nums ${e.type === 'in' ? 'text-[var(--ios-green)]' : 'text-[var(--ios-red)]'}`}>
-                    {e.type === 'in' ? '+' : '−'}{formatRupee(e.amount)}
-                  </strong>
-                  <button type="button" onClick={() => db.vakarEntries.delete(e.id)} className="rounded-full bg-[var(--ios-red-bg)] p-1.5 text-[var(--ios-red)]">
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              </div>
-            ))}
+          {/* Date-wise collapsible Vakra groups (same style as Bills) */}
+          <div className="space-y-2.5">
+            {(() => {
+              const map = new Map<string, VakarEntry[]>();
+              for (const e of vakarEntries) {
+                const k = e.date || 'unknown';
+                if (!map.has(k)) map.set(k, []);
+                map.get(k)!.push(e);
+              }
+              const groups = Array.from(map.entries()).sort((a, b) => b[0].localeCompare(a[0]));
+              if (groups.length === 0) {
+                return <div className="ios-card px-4 py-6 text-center text-sm text-[var(--ios-label-2)]">કોઈ વકરો એન્ટ્રી નથી.</div>;
+              }
+              return groups.map(([dateKey, list], gi) => {
+                const isOpen = openVakarDates[dateKey] ?? gi === 0;
+                const dIn = round2(list.filter((x) => x.type === 'in').reduce((s, x) => s + x.amount, 0));
+                const dOut = round2(list.filter((x) => x.type === 'out').reduce((s, x) => s + x.amount, 0));
+                const dNet = round2(dIn - dOut);
+                return (
+                  <div key={dateKey} className="ios-card overflow-hidden">
+                    <button
+                      type="button"
+                      onClick={() => setOpenVakarDates((p) => ({ ...p, [dateKey]: !isOpen }))}
+                      className="flex w-full flex-wrap items-center justify-between gap-2 bg-[var(--ios-surface-2)] px-3.5 py-2.5 text-left"
+                    >
+                      <span className="font-bold text-[var(--ios-label)]">{isOpen ? '▾' : '▸'} {formatGujDate(dateKey)} ({list.length})</span>
+                      <div className="flex gap-1.5 text-[11px] font-bold tabular-nums">
+                        <span className="rounded bg-[var(--ios-green-bg)] px-1.5 py-0.5 text-[var(--ios-green)]">+{formatRupee(dIn)}</span>
+                        <span className="rounded bg-[var(--ios-red-bg)] px-1.5 py-0.5 text-[var(--ios-red)]">−{formatRupee(dOut)}</span>
+                        <span className="rounded bg-[var(--ios-blue-bg)] px-1.5 py-0.5 text-[var(--ios-blue)]">ગલ્લો {formatRupee(dNet)}</span>
+                      </div>
+                    </button>
+                    {isOpen && (
+                      <div className="divide-y divide-[var(--ios-separator)]">
+                        {list.map((e) => (
+                          <div key={e.id} className="flex items-center justify-between gap-2 px-3.5 py-2.5 text-sm">
+                            <div>
+                              <p className="font-semibold">{e.label} • {e.mode}</p>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <strong className={`tabular-nums ${e.type === 'in' ? 'text-[var(--ios-green)]' : 'text-[var(--ios-red)]'}`}>
+                                {e.type === 'in' ? '+' : '−'}{formatRupee(e.amount)}
+                              </strong>
+                              <button type="button" onClick={() => db.vakarEntries.delete(e.id)} className="rounded-full bg-[var(--ios-red-bg)] p-1.5 text-[var(--ios-red)]">
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              });
+            })()}
           </div>
         </div>
       )}
 
-      {sub === 'kharch' && (
+      {activeSub === 'kharch' && (
         <div className="space-y-3">
           {/* Expense Breakdown Summary */}
           <div className="ios-card grid grid-cols-2 gap-2 p-3 text-center sm:grid-cols-5">

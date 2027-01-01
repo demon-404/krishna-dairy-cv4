@@ -48,7 +48,7 @@ import { SecurityAndToolsModal } from './components/SecurityAndToolsModal';
 import { GlobalGujTranslit } from './components/GlobalGujTranslit';
 import { silentPullCloudSync, silentPushCloudSync, checkRemoteSyncAvailable } from './sync/cloudSync';
 
-type TabKey = 'bills' | 'drafts' | 'dealers' | 'customers' | 'dairy' | 'report' | 'master';
+type TabKey = 'bills' | 'drafts' | 'dealers' | 'customers' | 'dairy' | 'vakar' | 'kharch' | 'report' | 'master' | 'more';
 
 export const App: React.FC = () => {
   const [tab, setTab] = useState<TabKey>('bills');
@@ -146,6 +146,20 @@ export const App: React.FC = () => {
     document.documentElement.classList.toggle('cv2-mode', cv2Mode);
     localStorage.setItem('cv4_ui_mode', cv2Mode ? 'cv2' : 'ios');
   }, [cv2Mode]);
+
+  // Global keyboard-safe auto-center scroll on input focus (mobile friendly)
+  useEffect(() => {
+    const onFocusIn = (e: FocusEvent) => {
+      const el = e.target;
+      if (el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement) {
+        window.setTimeout(() => {
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }, 220);
+      }
+    };
+    document.addEventListener('focusin', onFocusIn);
+    return () => document.removeEventListener('focusin', onFocusIn);
+  }, []);
 
   useEffect(() => {
     localStorage.setItem('cv4_privacy', hideTotals ? '1' : '0');
@@ -480,6 +494,38 @@ export const App: React.FC = () => {
                 <p className="mt-1 text-lg font-bold tabular-nums text-[var(--ios-red)]">{mask(formatRupee(summary.due))}</p>
               </button>
             </section>
+            {/* Independent Vakra Summary Card (clickable -> opens date-wise Vakra) */}
+            <button
+              type="button"
+              onClick={() => { triggerHaptic(12); setTab('vakar'); }}
+              className="ios-card grid w-full grid-cols-3 gap-2 p-2.5 text-center transition hover:border-[var(--ios-blue)]/50"
+            >
+              <div>
+                <p className="text-[10px] font-semibold text-[var(--ios-label-2)]">1. વકરો</p>
+                <p className="text-sm font-bold tabular-nums text-[var(--ios-green)]">
+                  {mask(formatRupee(round2(vakarEntries.filter((e) => e.type === 'in').reduce((s, e) => s + e.amount, 0))))}
+                </p>
+              </div>
+              <div>
+                <p className="text-[10px] font-semibold text-[var(--ios-label-2)]">2. જાવક</p>
+                <p className="text-sm font-bold tabular-nums text-[var(--ios-red)]">
+                  {mask(formatRupee(round2(
+                    vakarEntries.filter((e) => e.type === 'out').reduce((s, e) => s + e.amount, 0) +
+                    bills.reduce((s, b) => s + (b.paidAmount || 0), 0)
+                  )))}
+                </p>
+              </div>
+              <div>
+                <p className="text-[10px] font-semibold text-[var(--ios-label-2)]">3. ગલ્લો</p>
+                <p className="text-sm font-bold tabular-nums text-[var(--ios-blue)]">
+                  {mask(formatRupee(round2(
+                    vakarEntries.filter((e) => e.type === 'in').reduce((s, e) => s + e.amount, 0) -
+                    vakarEntries.filter((e) => e.type === 'out').reduce((s, e) => s + e.amount, 0) -
+                    bills.reduce((s, b) => s + (b.paidAmount || 0), 0)
+                  )))}
+                </p>
+              </div>
+            </button>
           </>
         )}
 
@@ -767,12 +813,63 @@ export const App: React.FC = () => {
 
         {tab === 'dairy' && (
           <DairyCashTab
+            mode="dudh"
+            bills={bills}
             dudhEntries={dudhEntries}
             vakarEntries={vakarEntries}
             kharchEntries={kharchEntries}
             onToast={showToast}
             onError={showError}
           />
+        )}
+
+        {tab === 'vakar' && (
+          <DairyCashTab
+            mode="vakar"
+            bills={bills}
+            dudhEntries={dudhEntries}
+            vakarEntries={vakarEntries}
+            kharchEntries={kharchEntries}
+            onToast={showToast}
+            onError={showError}
+          />
+        )}
+
+        {tab === 'kharch' && (
+          <DairyCashTab
+            mode="kharch"
+            bills={bills}
+            dudhEntries={dudhEntries}
+            vakarEntries={vakarEntries}
+            kharchEntries={kharchEntries}
+            onToast={showToast}
+            onError={showError}
+          />
+        )}
+
+        {tab === 'more' && (
+          <section className="ios-card divide-y divide-[var(--ios-separator)] overflow-hidden">
+            {([
+              ['drafts', `ડ્રાફ્ટ (${drafts.length})`, 'અધૂરા બિલ સેવ અને ચાલુ રાખો'],
+              ['vakar', 'વકરો / જાવક / ગલ્લો', 'તારીખ મુજબ અલગ હિસાબ'],
+              ['kharch', 'ખર્ચ (દુકાન / ઘર)', 'રજનીશ અને ચંદ્રેશ માટે અલગ'],
+              ['customers', `ગ્રાહક (${customers.length})`, 'ગ્રાહક ઉધાર ખાતું અને જમા'],
+              ['report', 'રિપોર્ટ (મહિના ની ખરીદી)', 'ઓટો-અપડેટ ગ્રાફ અને સારાંશ'],
+            ] as [TabKey, string, string][]).map(([k, title, sub]) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => { triggerHaptic(10); setTab(k); }}
+                className="flex w-full items-center justify-between px-4 py-3.5 text-left transition hover:bg-[var(--ios-fill)]"
+              >
+                <div>
+                  <p className="text-sm font-bold text-[var(--ios-label)]">{title}</p>
+                  <p className="text-[11px] text-[var(--ios-label-2)]">{sub}</p>
+                </div>
+                <ChevronRight className="h-4 w-4 text-[var(--ios-label-2)]" />
+              </button>
+            ))}
+          </section>
         )}
 
         {tab === 'report' && <MonthlyReportTab bills={bills} />}
@@ -826,6 +923,52 @@ export const App: React.FC = () => {
               <Search className="h-4 w-4 text-[var(--ios-label-2)]" />
               <input type="search" value={masterSearch} onChange={(e) => setMasterSearch(e.target.value)} placeholder="માસ્ટર વસ્તુ શોધો... (mag / મગ)" className="w-full bg-transparent text-sm focus:outline-none" />
             </div>
+            {(() => {
+              const dupMap = new Map<string, MasterItem[]>();
+              for (const it of masterItems) {
+                const k = it.name.trim().toLowerCase().replace(/\s+/g, ' ');
+                if (!dupMap.has(k)) dupMap.set(k, []);
+                dupMap.get(k)!.push(it);
+              }
+              const dups = Array.from(dupMap.entries()).filter(([, list]) => list.length > 1);
+              if (dups.length === 0) return null;
+              return (
+                <div className="ios-card space-y-2 border border-[var(--ios-amber)]/60 bg-[var(--ios-amber-bg)] p-3">
+                  <p className="text-xs font-bold text-[var(--ios-amber)]">
+                    ⚠️ માસ્ટરમાં {dups.length} ડુપ્લિકેટ નામ મળ્યા — મર્જ કરો:
+                  </p>
+                  {dups.map(([key, list]) => {
+                    const totalStock = round2(list.reduce((s, x) => s + (x.stockQty || 0), 0));
+                    const sameLogic = list.every(
+                      (x) => x.baseUnit === list[0].baseUnit && x.buyRate === list[0].buyRate && x.sellRate === list[0].sellRate
+                    );
+                    return (
+                      <div key={key} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[var(--ios-surface)] px-2.5 py-2 text-xs">
+                        <div>
+                          <p className="font-bold text-[var(--ios-label)]">{list[0].name} ({list.length} વખત)</p>
+                          <p className="text-[10px] text-[var(--ios-label-2)]">
+                            {sameLogic ? 'સમાન ભાવ/યુનિટ — સુરક્ષિત મર્જ' : 'ભાવ/યુનિટ અલગ છે — મર્જ કરતાં પહેલાં ચકાસો'}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const keep = { ...list[0], stockQty: totalStock, updatedAt: new Date().toISOString() };
+                            await db.masterItems.put(keep);
+                            await db.masterItems.bulkDelete(list.slice(1).map((x) => x.id));
+                            triggerHaptic(16);
+                            showToast(`મર્જ થયું: ${keep.name} (કુલ સ્ટોક: ${totalStock})`);
+                          }}
+                          className="rounded-lg bg-[var(--ios-blue)] px-2.5 py-1 text-[11px] font-bold text-white"
+                        >
+                          મર્જ કરો (Combine)
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })()}
             <div className="ios-card divide-y divide-[var(--ios-separator)]">
               {filteredMaster.map((it) => (
                 <div key={it.id} className="flex items-center justify-between gap-2 px-3 py-2.5">
@@ -846,13 +989,13 @@ export const App: React.FC = () => {
         )}
       </main>
 
-      {/* Mobile Bottom Tab Bar: 1. બિલ, 2. માસ્ટર, 3. વેપારી, 4. દૂધ/છાશ, 5. વધુ (Drafts, Customers, Report) */}
+      {/* Mobile Bottom Tab Bar: 1. બિલ, 2. માસ્ટર, 3. વેપારી, 4. દૂધ, 5. વધુ */}
       <nav className="ios-glass fixed bottom-0 left-0 right-0 z-40 grid grid-cols-5 border-t border-[var(--ios-separator)] pb-[env(safe-area-inset-bottom)] md:hidden">
         {([
           ['bills', 'બિલ', ReceiptText],
           ['master', 'માસ્ટર', Package],
           ['dealers', 'વેપારી', Store],
-          ['dairy', 'દૂધ/છાશ', Milk],
+          ['dairy', 'દૂધ', Milk],
         ] as [TabKey, string, React.FC<{ className?: string }>][]).map(([k, label, Icon]) => (
           <button
             key={k}
@@ -866,22 +1009,15 @@ export const App: React.FC = () => {
         ))}
         <button
           type="button"
-          onClick={() => {
-            triggerHaptic(8);
-            const order: TabKey[] = ['drafts', 'customers', 'report'];
-            const idx = order.indexOf(tab);
-            setTab(order[(idx + 1) % order.length]);
-          }}
+          onClick={() => { triggerHaptic(8); setTab('more'); }}
           className={`key-press-fx flex flex-col items-center gap-0.5 py-2 text-[10px] font-bold ${
-            tab === 'drafts' || tab === 'customers' || tab === 'report'
+            tab === 'more' || tab === 'drafts' || tab === 'vakar' || tab === 'kharch' || tab === 'customers' || tab === 'report'
               ? 'text-[var(--ios-blue)]'
               : 'text-[var(--ios-label-2)]'
           }`}
         >
           <BarChart3 className="h-4 w-4" />
-          <span className="truncate">
-            {tab === 'drafts' ? `ડ્રાફ્ટ(${drafts.length})` : tab === 'customers' ? 'ગ્રાહક' : tab === 'report' ? 'રિપોર્ટ' : 'વધુ'}
-          </span>
+          <span className="truncate">વધુ</span>
         </button>
       </nav>
 

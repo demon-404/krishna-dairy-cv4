@@ -121,6 +121,7 @@ export const BillSheet: React.FC<Props> = ({
   const [photosOpen, setPhotosOpen] = useState(false);
   const [voiceListening, setVoiceListening] = useState(false);
   const [collapsedRows, setCollapsedRows] = useState<Record<string, boolean>>({});
+  const [justSaved, setJustSaved] = useState(false);
   const [items, setItems] = useState<BillItem[]>(() => {
     const src = editingBill?.items ?? initialDraft?.items;
     if (src && src.length > 0) return [...src, makeEmptyItem()];
@@ -655,9 +656,13 @@ export const BillSheet: React.FC<Props> = ({
       if (!editingBill) {
         await db.drafts.delete(sessionDraftId);
       }
+      setJustSaved(true);
       triggerHaptic(22);
       onSaved(editingBill ? 'બિલ અપડેટ થયું!' : 'બિલ સફળતાપૂર્વક સેવ થયું!');
-      onClose();
+      setTimeout(() => {
+        setJustSaved(false);
+        onClose();
+      }, 650);
     } catch (err) {
       const msg = `બિલ સેવ ન થયું! (${err instanceof Error ? err.message : 'Database Error'})`;
       setFormError(msg);
@@ -1189,7 +1194,7 @@ export const BillSheet: React.FC<Props> = ({
                                   if (nextRow) rowRefs.current[`${nextRow.id}_name`]?.focus();
                                 }
                               }}
-                              className="inline-flex items-center gap-0.5 rounded-md border border-[var(--ios-green)]/40 bg-[var(--ios-green-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--ios-green)] focus:outline-none focus:ring-2 focus:ring-[var(--ios-green)]"
+                              className="inline-flex items-center gap-0.5 rounded-md border border-[var(--ios-red)]/60 bg-[var(--ios-red-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--ios-red)] focus:outline-none focus:ring-2 focus:ring-[var(--ios-red)]"
                             >
                               <Plus className="h-2.5 w-2.5" /> માસ્ટર
                             </button>
@@ -1640,9 +1645,11 @@ export const BillSheet: React.FC<Props> = ({
               </button>
               <button
                 type="submit"
-                className="key-press-fx inline-flex items-center justify-center gap-1.5 rounded-xl bg-[var(--ios-blue)] px-5 py-2 text-xs font-bold text-white sm:text-sm"
+                className={`key-press-fx inline-flex items-center justify-center gap-1.5 rounded-xl px-5 py-2 text-xs font-bold text-white transition sm:text-sm ${
+                  justSaved ? 'bg-[var(--ios-green)]' : 'bg-[var(--ios-blue)]'
+                }`}
               >
-                <Check className="h-4 w-4" /> બિલ સેવ કરો
+                <Check className="h-4 w-4" /> {justSaved ? 'સેવ થયું!' : 'બિલ સેવ કરો'}
               </button>
             </div>
           </div>

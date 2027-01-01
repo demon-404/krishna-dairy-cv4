@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Cloud, RotateCcw, Shield, Sparkles, Trash2, X } from 'lucide-react';
+import { Cloud, Eye, EyeOff, RotateCcw, Shield, Sparkles, Trash2, X } from 'lucide-react';
 import { clearAllLocalData, db, exportBackupJson, importBackupJson, importFromCV3IndexedDB, logAudit } from '../db';
 import type { AuditEntry, Bill, Customer, DudhEntry, MasterItem, TrashEntry } from '../types';
 import { formatRupee, round2 } from '../utils/gujarati';
@@ -34,6 +34,7 @@ export const SecurityAndToolsModal: React.FC<Props> = ({
   const creds = getSavedShopCredentials();
   const [shopCode, setShopCode] = useState(creds.shopCode);
   const [pin, setPin] = useState(creds.pin);
+  const [showPin, setShowPin] = useState(false);
 
   if (!open) return null;
 
@@ -170,7 +171,23 @@ export const SecurityAndToolsModal: React.FC<Props> = ({
                 </span>
               </div>
               <input type="text" value={shopCode} onChange={(e) => setShopCode(e.target.value)} placeholder="Shop Code (દા.ત. SKD01)" className="w-full rounded-xl bg-[var(--ios-fill)] px-3 py-2 text-sm" />
-              <input type="password" value={pin} onChange={(e) => setPin(e.target.value)} placeholder="PIN" className="w-full rounded-xl bg-[var(--ios-fill)] px-3 py-2 text-sm" />
+              <div className="flex items-center gap-1.5 rounded-xl bg-[var(--ios-fill)] px-3 py-1">
+                <input
+                  type={showPin ? 'text' : 'password'}
+                  value={pin}
+                  onChange={(e) => setPin(e.target.value)}
+                  placeholder="PIN"
+                  className="w-full bg-transparent py-1 text-sm focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPin((v) => !v)}
+                  className="p-1 text-[var(--ios-label-2)]"
+                  aria-label="PIN બતાવો / છુપાવો"
+                >
+                  {showPin ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
               <div className="flex gap-2">
                 <button type="button" onClick={() => { saveShopCredentials(shopCode, pin); onToast('Shop Code & PIN સેવ થયા!'); }} className="flex-1 rounded-xl bg-[var(--ios-blue)] py-2 text-xs font-bold text-white">સેવ કરો</button>
                 <button type="button" onClick={async () => { const r = await silentPushCloudSync(); onToast(r.ok ? 'Cloud પર સિંક થયું!' : 'Offline / credentials બાકી છે'); }} className="rounded-xl bg-[var(--ios-fill)] px-3 py-2 text-xs font-bold">Push</button>
